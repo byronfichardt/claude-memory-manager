@@ -169,7 +169,7 @@ The same binary has three modes, selected by command-line flag:
 
 ### Prerequisites
 
-- **macOS** (arm64 prebuilt binary currently available — see Releases; other platforms need a source build)
+- **macOS** or **Windows 10/11** (a macOS arm64 build is published under Releases; on Windows, build from source for now — see [docs/WINDOWS.md](docs/WINDOWS.md))
 - **Claude Code CLI** installed and authenticated (`claude auth` must work)
 - **Rust toolchain** + **Node.js 20+** (only needed for building from source)
 
@@ -192,16 +192,13 @@ git clone https://github.com/byronfichardt/claude-memory-manager
 cd claude-memory-manager
 
 # Install frontend deps
-npm install
+npm ci
 
-# Build the release binary (takes ~1 minute)
-cd src-tauri
-cargo build --release
-cd ..
-
-# Run the UI
-./src-tauri/target/release/claude-memory-manager
+# Build the app (a first build takes several minutes)
+npm run tauri:build:unsigned
 ```
+
+The app is then under `src-tauri/target/release/bundle/`: a `.app` and `.dmg` on macOS, an installer (`…-setup.exe`) on Windows. Prerequisites, build options, tests and the release steps for both platforms are in [docs/BUILDING.md](docs/BUILDING.md).
 
 On first launch, the app appears as a small icon in your menu bar (top-right of the screen, next to the clock). Click it and select "Open Dashboard", then click **Get started**. The app will:
 1. Scan `~/.claude*/projects/*/memory/` for existing memory files
@@ -229,7 +226,7 @@ Currently prebuilt:
 |---------------------|------------------------------------------------------------------|
 | **macOS 15+ arm64** (Apple Silicon) | See [Releases](https://github.com/byronfichardt/claude-memory-manager/releases) |
 
-Other platforms are source-buildable via `cargo build --release`, but untested.
+Buildable from source: **Windows 10/11 x64** (installs and runs as a regular Windows app, see [docs/WINDOWS.md](docs/WINDOWS.md)). Other platforms are untested. Build instructions: [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Configuration
 
