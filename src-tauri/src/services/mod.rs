@@ -1,3 +1,4 @@
+pub mod autostart;
 pub mod bootstrap;
 pub mod claude_api;
 pub mod dedup;

@@ -1,0 +1,15 @@
+{
+  "bundle": {
+    "targets": ["nsis"],
+    "publisher": "Byron Fichardt",
+    "copyright": "Copyright © 2026 Byron Fichardt",
+    "homepage": "https://github.com/byronfichardt/claude-memory-manager",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "windows/installer-hooks.nsh"
+      }
+    }
+  }
+}

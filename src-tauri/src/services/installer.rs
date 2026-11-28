@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::services::platform::{self, NoConsoleWindow};
-use crate::services::{bootstrap, ingestion, profiles};
+use crate::services::{autostart, bootstrap, ingestion, profiles};
 use crate::store::settings;
 
 /// MCP server identifier written to `.claude.json` via `claude mcp add`.
@@ -294,15 +294,14 @@ pub fn register_mcp_in_dir(config_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Remove every trace of Claude Memory Manager from the user's Claude Code
-/// configuration and delete the local data directory. Intended to be called
-/// from a "Danger zone" button in Settings before the user drags the app to
-/// the Trash on macOS (which otherwise leaves orphans behind).
+/// Take the app out of every Claude Code profile on the machine: hook,
+/// permission, MCP server and CLAUDE.md section. The memory store is left
+/// alone.
 ///
 /// Ordering matters: the hook is removed FIRST, so if any step later fails
 /// the user isn't left with a broken hook pointing at a binary that may be
-/// about to be deleted. Data directory removal is last.
-pub fn uninstall_everything() -> UninstallReport {
+/// about to be deleted.
+pub fn disconnect_everywhere() -> Vec<UninstallStep> {
     let mut steps: Vec<UninstallStep> = Vec::new();
     let dirs = bootstrap::list_claude_config_dirs();
 
@@ -346,23 +345,63 @@ pub fn uninstall_everything() -> UninstallReport {
         });
     }
 
-    // Step 5: Checkpoint + remove the data directory. The SQLite connection
-    // stays open (it's a process-wide OnceLock). On macOS/Linux an unlinked
-    // file with open fds is fine — the app keeps running against the deleted
-    // inode until it exits. Windows refuses to delete an open file, so there
-    // the database files survive this step (reported below as a failed step)
-    // and have to be deleted by hand after the app and Claude Code have quit.
+    steps
+}
+
+/// Remove every trace of Claude Memory Manager from the user's Claude Code
+/// configuration, remove the sign-in entry and delete the local data
+/// directory. Called from the "Danger zone" button in Settings before the app
+/// itself is removed (dragged to the Trash on macOS, uninstalled from the Apps
+/// list on Windows).
+///
+/// `startup_entry` is the name of the "start when I sign in" entry.
+pub fn uninstall_everything(startup_entry: &str) -> UninstallReport {
+    let mut steps = disconnect_everywhere();
+
+    if cfg!(windows) {
+        let result = autostart::remove(startup_entry);
+        steps.push(UninstallStep {
+            label: "Remove the start-at-sign-in entry".to_string(),
+            success: result.is_ok(),
+            error: result.err(),
+        });
+    }
+
+    // Last: remove the data directory. On macOS/Linux an unlinked file with
+    // open fds is fine, so the pool stays open and the app keeps running
+    // against the deleted inode until it exits. Windows refuses to delete an
+    // open file, so there everything holding the files is let go first: this
+    // process's connections and embedding model, and the memory-tools server
+    // of every open Claude Code session.
+    #[cfg(windows)]
+    {
+        crate::services::embeddings::unload();
+        crate::store::close();
+        let stopped = platform::stop_other_copies();
+        if stopped > 0 {
+            steps.push(UninstallStep {
+                label: format!(
+                    "Stop the memory tools of {} open Claude Code session{}",
+                    stopped,
+                    if stopped == 1 { "" } else { "s" }
+                ),
+                success: true,
+                error: None,
+            });
+        }
+    }
+    #[cfg(not(windows))]
     crate::store::shutdown();
 
     let data_dir = crate::store::data_dir();
     let data_dir_path = data_dir.to_string_lossy().to_string();
-    let data_dir_removed = match std::fs::remove_dir_all(&data_dir) {
+    let data_dir_removed = match remove_dir_with_retries(&data_dir) {
         Ok(_) => true,
         Err(e) => {
             steps.push(UninstallStep {
-                label: "Delete data dir".to_string(),
+                label: "Delete the memory data".to_string(),
                 success: false,
-                error: Some(format!("{}: {}", data_dir.display(), e)),
+                error: Some(describe_leftovers(&data_dir, &e)),
             });
             false
         }
@@ -373,6 +412,59 @@ pub fn uninstall_everything() -> UninstallReport {
         data_dir_removed,
         data_dir_path,
     }
+}
+
+/// A file that was just closed can stay locked for a moment on Windows (a
+/// connection still being returned to the pool, antivirus scanning it), so try
+/// for a few seconds before giving up. Elsewhere the first attempt decides.
+fn remove_dir_with_retries(dir: &Path) -> std::io::Result<()> {
+    let attempts: u32 = if cfg!(windows) { 10 } else { 1 };
+    let mut last = Ok(());
+    for attempt in 0..attempts {
+        last = std::fs::remove_dir_all(dir);
+        match &last {
+            Ok(()) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(_) if attempt + 1 < attempts => {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+            }
+            Err(_) => {}
+        }
+    }
+    last
+}
+
+/// Say exactly what is still on disk and what to do about it.
+fn describe_leftovers(dir: &Path, error: &std::io::Error) -> String {
+    let names: Vec<String> = walkdir::WalkDir::new(dir)
+        .into_iter()
+        .flatten()
+        .filter(|e| e.file_type().is_file())
+        .filter_map(|e| e.path().strip_prefix(dir).ok().map(|p| p.display().to_string()))
+        .collect();
+    leftovers_message(&dir.display().to_string(), &names, &error.to_string())
+}
+
+fn leftovers_message(dir: &str, names: &[String], error: &str) -> String {
+    if names.is_empty() {
+        return format!(
+            "{} could not be removed ({}). Quit this app, then delete that folder.",
+            dir, error
+        );
+    }
+    const SHOWN: usize = 5;
+    let mut listed = names.iter().take(SHOWN).cloned().collect::<Vec<_>>().join(", ");
+    if names.len() > SHOWN {
+        listed.push_str(&format!(" and {} more", names.len() - SHOWN));
+    }
+    format!(
+        "{} file{} in {} still open in another program: {} ({}). Quit this app, then delete that folder.",
+        names.len(),
+        if names.len() == 1 { " is" } else { "s are" },
+        dir,
+        listed,
+        error
+    )
 }
 
 /// Brings a hook installed by an older version up to every event it now answers.
@@ -415,8 +507,12 @@ pub fn upgrade_default_profile_registration() {
 pub fn maybe_auto_bootstrap() {
     let marker_path = crate::store::data_dir().join("first-run.json");
 
-    // Already completed a successful auto-run — nothing to do.
-    if is_successful_marker(&marker_path) {
+    // Already completed a successful auto-run, and the app is still connected
+    // somewhere: nothing to do. With the marker present but every profile
+    // empty, the app was taken out of Claude Code without its data being
+    // removed (on Windows: uninstalled from the Apps list, then installed
+    // again), so set it up afresh.
+    if is_successful_marker(&marker_path) && profiles::connected_anywhere() {
         return;
     }
 
@@ -546,6 +642,22 @@ mod tests {
         let work = home.join(".claude-work");
 
         assert_eq!(cli_config_envs(&work, Some(&home.join(".claude"))), vec![Some(work.clone())]);
+    }
+
+    #[test]
+    fn leftovers_are_named_and_capped() {
+        let one = leftovers_message(r"C:\data", &["memories.db".to_string()], "in use");
+        assert!(one.contains("1 file is in"), "{}", one);
+        assert!(one.contains("memories.db"), "{}", one);
+
+        let many: Vec<String> = (0..8).map(|i| format!("f{}", i)).collect();
+        let msg = leftovers_message(r"C:\data", &many, "in use");
+        assert!(msg.contains("8 files are in"), "{}", msg);
+        assert!(msg.contains("f4 and 3 more"), "{}", msg);
+        assert!(!msg.contains("f5"), "{}", msg);
+
+        let none = leftovers_message(r"C:\data", &[], "access denied");
+        assert!(none.contains("could not be removed (access denied)"), "{}", none);
     }
 
     #[test]

@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use tokio::process::Command;
 
 use crate::services::bootstrap::list_claude_config_dirs;
-use crate::services::platform::NoConsoleWindow;
+use crate::services::platform::{self, NoConsoleWindow};
 use crate::services::profiles;
 use crate::store::settings;
 
@@ -60,7 +60,7 @@ pub fn resolve_config_dir() -> Option<PathBuf> {
 }
 
 fn is_default_config_dir(dir: &Path) -> bool {
-    dirs::home_dir().is_some_and(|h| h.join(".claude") == dir)
+    platform::home_dir().is_some_and(|h| h.join(".claude") == dir)
 }
 
 /// Give the spawned `claude` CLI the environment it needs to authenticate.
@@ -78,7 +78,7 @@ fn is_default_config_dir(dir: &Path) -> bool {
 /// user environment and the CLI keeps its login in `.credentials.json`. Only
 /// `CLAUDE_CONFIG_DIR` and the `~/.local/bin` PATH entry apply there.
 fn apply_cli_env(cmd: &mut Command, config_env: Option<&PathBuf>) {
-    let home = dirs::home_dir();
+    let home = platform::home_dir();
 
     match config_env {
         Some(dir) => cmd.env("CLAUDE_CONFIG_DIR", dir),

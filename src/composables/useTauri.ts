@@ -13,6 +13,7 @@ import type {
   HistoryEntry,
   RelatedMemoriesResponse,
   UninstallReport,
+  LaunchAtLogin,
   ExportSummary,
   ImportMode,
   ImportReport,
@@ -113,6 +114,13 @@ export function useTauri() {
 
     // Uninstall
     uninstallEverything: () => invoke<UninstallReport>("uninstall_everything"),
+    quitApp: () => invoke<void>("quit_app"),
+
+    // Starting with the computer, and which computer this is
+    getLaunchAtLogin: () => invoke<LaunchAtLogin>("get_launch_at_login"),
+    setLaunchAtLogin: (enabled: boolean) =>
+      invoke<void>("set_launch_at_login", { enabled }),
+    getOs: () => invoke<string>("get_os"),
 
     // Export / import
     exportMemories: (path: string) =>

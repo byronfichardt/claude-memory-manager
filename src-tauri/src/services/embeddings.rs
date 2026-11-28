@@ -189,6 +189,15 @@ pub fn disable() -> Result<(), String> {
     Ok(())
 }
 
+/// Release the loaded model, and with it the open model files under the data
+/// directory, without changing the setting.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn unload() {
+    if let Ok(mut g) = model_slot().lock() {
+        *g = None;
+    }
+}
+
 /// Called at app startup — loads the model in background if previously enabled.
 pub fn maybe_init_on_startup() {
     if is_enabled() {

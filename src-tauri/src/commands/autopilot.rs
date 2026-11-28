@@ -4,7 +4,9 @@ use crate::services::installer::{
     self, ConfigDirRegistration, SetupResult, UninstallReport, SETTING_CUSTOM_DB_DIR,
     SETTING_HOOK_ENABLED,
 };
-use crate::services::{bootstrap, claude_api, dreamer, embeddings, organizer, portable, profiles};
+use crate::services::{
+    autostart, bootstrap, claude_api, dreamer, embeddings, organizer, portable, profiles,
+};
 use crate::store::{dreams, edges, history, memories, repo_edges, settings, snapshots, topics};
 
 /// Run a blocking closure on tauri's blocking thread pool. Use for any
@@ -38,8 +40,36 @@ pub async fn run_first_time_setup() -> Result<SetupResult, String> {
 }
 
 #[tauri::command]
-pub async fn uninstall_everything() -> Result<UninstallReport, String> {
-    blocking(|| Ok(installer::uninstall_everything())).await
+pub async fn uninstall_everything(app: tauri::AppHandle) -> Result<UninstallReport, String> {
+    let startup_entry = app.package_info().name.clone();
+    blocking(move || Ok(installer::uninstall_everything(&startup_entry))).await
+}
+
+/// Whether the app starts when the user signs in, and whether this platform
+/// lets the app set that itself.
+#[tauri::command]
+pub async fn get_launch_at_login(app: tauri::AppHandle) -> Result<autostart::LaunchAtLogin, String> {
+    let startup_entry = app.package_info().name.clone();
+    blocking(move || Ok(autostart::status(&startup_entry))).await
+}
+
+#[tauri::command]
+pub async fn set_launch_at_login(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    let startup_entry = app.package_info().name.clone();
+    blocking(move || autostart::set(&startup_entry, enabled)).await
+}
+
+/// "windows", "macos" or "linux": the window words a few instructions per OS.
+#[tauri::command]
+pub fn get_os() -> &'static str {
+    std::env::consts::OS
+}
+
+/// Quit the tray app, the same as "Quit" in its tray menu.
+#[tauri::command]
+pub fn quit_app() {
+    crate::store::shutdown();
+    std::process::exit(0);
 }
 
 #[tauri::command]

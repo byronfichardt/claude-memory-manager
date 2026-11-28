@@ -56,6 +56,7 @@ export const useAppStore = defineStore("app", () => {
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   let progressUnlisten: UnlistenFn | null = null;
   let dreamUnlisten: UnlistenFn | null = null;
+  let setupUnlisten: UnlistenFn | null = null;
   const lastKnownCount = ref(0);
 
   // Computed
@@ -325,6 +326,24 @@ export const useAppStore = defineStore("app", () => {
       dreamUnlisten();
       dreamUnlisten = null;
     }
+    if (setupUnlisten) {
+      setupUnlisten();
+      setupUnlisten = null;
+    }
+  }
+
+  // The first-run setup runs in the background after the window has opened,
+  // so the status read at startup can be from before it finished.
+  async function startSetupListener() {
+    if (setupUnlisten) return;
+    setupUnlisten = await listen("setup-finished", async () => {
+      await loadStatus();
+      if (!needsSetup.value && !pollTimer) {
+        lastKnownCount.value = totalMemories.value;
+        await loadTopics();
+        pollTimer = setInterval(checkForChanges, 5000);
+      }
+    });
   }
 
   async function startProgressListener() {
@@ -393,6 +412,9 @@ export const useAppStore = defineStore("app", () => {
   }
 
   async function initialize() {
+    // Before the first status read: a setup that finishes in between would
+    // otherwise go unnoticed and leave the dashboard on its first answer.
+    await startSetupListener();
     await loadStatus();
     await loadAutoOrganize();
     await loadSplitThreshold();

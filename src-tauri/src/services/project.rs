@@ -21,7 +21,7 @@ const ACTIVE_PROJECT_FILENAME: &str = "active-project.json";
 /// Walk upward from `start` looking for a `.git` directory or file (worktree).
 /// Stops at `$HOME` or filesystem root.
 pub fn find_git_root(start: &Path) -> Option<PathBuf> {
-    let home = dirs::home_dir();
+    let home = platform::home_dir();
     let mut current: Option<&Path> = Some(start);
 
     while let Some(dir) = current {

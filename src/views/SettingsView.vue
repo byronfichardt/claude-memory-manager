@@ -14,6 +14,7 @@ import type {
   ImportMode,
   EmbeddingStatus,
   AuthStatus,
+  LaunchAtLogin,
 } from "@/types";
 
 const router = useRouter();
@@ -56,6 +57,39 @@ function cancelUninstall() {
     clearTimeout(armTimer);
     armTimer = null;
   }
+}
+
+async function quitApp() {
+  await tauri.quitApp();
+}
+
+const os = ref("");
+const isWindows = computed(() => os.value === "windows");
+
+const launchAtLogin = ref<LaunchAtLogin | null>(null);
+const launchAtLoginSaving = ref(false);
+const launchAtLoginError = ref<string | null>(null);
+
+async function refreshLaunchAtLogin() {
+  try {
+    launchAtLogin.value = await tauri.getLaunchAtLogin();
+  } catch {
+    launchAtLogin.value = null;
+  }
+}
+
+async function toggleLaunchAtLogin() {
+  if (!launchAtLogin.value || launchAtLoginSaving.value) return;
+  launchAtLoginError.value = null;
+  launchAtLoginSaving.value = true;
+  try {
+    await tauri.setLaunchAtLogin(!launchAtLogin.value.enabled);
+  } catch (e) {
+    launchAtLoginError.value = String(e);
+  } finally {
+    launchAtLoginSaving.value = false;
+  }
+  await refreshLaunchAtLogin();
 }
 
 const exporting = ref(false);
@@ -428,6 +462,8 @@ function startEmbeddingPolling() {
 
 onMounted(async () => {
   app.loadStatus();
+  tauri.getOs().then((v) => (os.value = v));
+  refreshLaunchAtLogin();
   refreshAuthStatus();
   await refreshEmbeddingStatus();
   if (embeddingStatus.value?.is_downloading || embeddingStatus.value?.is_sweeping) {
@@ -480,7 +516,32 @@ function goHome() {
     <section class="section">
       <h2 class="section-title">General</h2>
 
-      <div class="card">
+      <div v-if="launchAtLogin?.supported" class="card">
+        <div class="row">
+          <div class="row-main">
+            <div class="label">Start when I sign in</div>
+            <p class="sub">
+              Starts in the notification area, without opening this window.
+              Claude Code gets its memories either way; this keeps the
+              dashboard one click away.
+            </p>
+            <div v-if="launchAtLoginError" class="error inline-error">
+              {{ launchAtLoginError }}
+            </div>
+          </div>
+          <button
+            class="toggle"
+            :class="{ 'is-on': launchAtLogin.enabled }"
+            :aria-pressed="launchAtLogin.enabled"
+            :disabled="launchAtLoginSaving"
+            aria-label="Start when I sign in"
+            @click="toggleLaunchAtLogin"
+          >
+            <span class="toggle-knob"></span>
+          </button>
+        </div>
+      </div>
+      <div v-else class="card">
         <div class="label">Launch at login</div>
         <p class="sub">
           To start automatically on login, open
@@ -1143,10 +1204,20 @@ function goHome() {
         <div v-if="!uninstallReport" class="row">
           <div class="row-main">
             <div class="label">Uninstall cleanly</div>
-            <p class="sub">
-              Removing the app (dragging it to the Trash on macOS, uninstalling
-              it on Windows) runs none of our cleanup code, so bootstrap
-              artifacts (CLAUDE.md section, settings.json hook, MCP
+            <p v-if="isWindows" class="sub">
+              Takes the app out of Claude Code (CLAUDE.md section,
+              settings.json hook, MCP registration), stops it starting when
+              you sign in, and deletes
+              <code class="inline-code">~/.claude-memory-manager/</code>.
+              Open Claude Code sessions lose their memory tools. Removing the
+              app in Windows Settings on its own also takes it out of Claude
+              Code, but keeps your memories; click this first to remove them
+              too.
+              <strong class="danger-strong">All memories will be deleted.</strong>
+            </p>
+            <p v-else class="sub">
+              Dragging the app to the Trash runs none of our cleanup code, so
+              bootstrap artifacts (CLAUDE.md section, settings.json hook, MCP
               registration, <code class="inline-code">~/.claude-memory-manager/</code>)
               would be left behind. Click this before removing the app.
               <strong class="danger-strong">All memories will be deleted.</strong>
@@ -1196,13 +1267,20 @@ function goHome() {
             </span>
           </div>
           <p class="sub">
-            You can now quit this app and remove it: drag
-            <code class="inline-code">Claude Memory Manager.app</code> to the Trash
-            on macOS, or uninstall it from Settings → Apps on Windows.
+            <template v-if="isWindows">
+              Quit this app, then remove it in Windows Settings → Apps →
+              Installed apps.
+            </template>
+            <template v-else>
+              You can now quit this app and drag
+              <code class="inline-code">Claude Memory Manager.app</code> to the
+              Trash.
+            </template>
             {{ uninstallReport.data_dir_removed
-              ? "Data directory removed."
-              : `Data directory still at ${uninstallReport.data_dir_path}.` }}
+              ? "Your memories have been deleted."
+              : `Your memories are still at ${uninstallReport.data_dir_path}.` }}
           </p>
+          <button class="ghost-btn sm quit-btn" @click="quitApp">Quit now</button>
           <ul class="uninstall-steps">
             <li
               v-for="(step, i) in uninstallReport.steps"
@@ -1236,6 +1314,11 @@ function goHome() {
   max-width: 42rem;
   margin: 0 auto;
   padding: 1.5rem 1.5rem 3rem;
+}
+
+.quit-btn {
+  align-self: flex-start;
+  margin: 0.25rem 0 0.75rem;
 }
 
 /* Header */

@@ -58,7 +58,7 @@ fn append_startup_log(msg: &str) {
     let data_dir_candidate = resolve_data_dir_raw();
     let candidates: [Option<PathBuf>; 2] = [
         data_dir_candidate.map(|d| d.join("startup.log")),
-        dirs::home_dir().map(|h| h.join(".claude-memory-manager-startup.log")),
+        crate::services::platform::home_dir().map(|h| h.join(".claude-memory-manager-startup.log")),
     ];
 
     for candidate in candidates.into_iter().flatten() {
@@ -132,11 +132,11 @@ fn resolve_data_dir_raw() -> Option<PathBuf> {
         }
     }
 
-    dirs::home_dir().map(|h| h.join(".claude-memory-manager"))
+    crate::services::platform::home_dir().map(|h| h.join(".claude-memory-manager"))
 }
 
 fn migrate_from_old_locations(new_dir: &std::path::Path) {
-    let home = match dirs::home_dir() {
+    let home = match crate::services::platform::home_dir() {
         Some(h) => h,
         None => return,
     };
@@ -172,7 +172,14 @@ fn migrate_from_old_locations(new_dir: &std::path::Path) {
 /// holds its own connection — a single Mutex<Connection> serializes
 /// everything (including reads), which stalls the UI when the organizer
 /// is writing.
-static POOL: OnceLock<Pool<SqliteConnectionManager>> = OnceLock::new();
+///
+/// Held in a slot rather than a `OnceLock` so [`close`] can drop it: Windows
+/// will not delete database files that are still open.
+static POOL: RwLock<Option<Pool<SqliteConnectionManager>>> = RwLock::new(None);
+
+fn pool() -> Option<Pool<SqliteConnectionManager>> {
+    POOL.read().ok().and_then(|slot| slot.clone())
+}
 
 pub fn init() -> Result<(), String> {
     // Register sqlite-vec for all SQLite connections in this process.
@@ -196,7 +203,11 @@ pub fn init() -> Result<(), String> {
     let _ = conn.pragma_update(None, "wal_checkpoint", "TRUNCATE");
     drop(conn);
 
-    POOL.set(pool).map_err(|_| "DB already initialized".to_string())?;
+    let mut slot = POOL.write().map_err(|_| "DB pool lock poisoned".to_string())?;
+    if slot.is_some() {
+        return Err("DB already initialized".to_string());
+    }
+    *slot = Some(pool);
     Ok(())
 }
 
@@ -222,7 +233,7 @@ pub fn with_conn<F, R>(f: F) -> Result<R, String>
 where
     F: FnOnce(&Connection) -> Result<R, String>,
 {
-    let pool = POOL.get().ok_or_else(|| "DB not initialized".to_string())?;
+    let pool = pool().ok_or_else(|| "DB not initialized".to_string())?;
     let conn = pool.get().map_err(|e| format!("DB pool acquire: {}", e))?;
     f(&conn)
 }
@@ -279,10 +290,21 @@ fn on_busy(attempt: i32) -> bool {
 
 /// Flush WAL to disk before the process exits.
 pub fn shutdown() {
-    if let Some(pool) = POOL.get() {
+    if let Some(pool) = pool() {
         if let Ok(conn) = pool.get() {
             let _ = conn.pragma_update(None, "wal_checkpoint", "TRUNCATE");
         }
+    }
+}
+
+/// Flush the WAL and close every pooled connection, so this process no longer
+/// holds the database files open. Store calls fail with "DB not initialized"
+/// afterwards. A connection that is in use closes when its caller returns it.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn close() {
+    shutdown();
+    if let Ok(mut slot) = POOL.write() {
+        *slot = None;
     }
 }
 

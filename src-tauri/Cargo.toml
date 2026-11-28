@@ -41,3 +41,11 @@ r2d2_sqlite = "0.25"
 sha2 = "0.10"
 fastembed = { version = "4", optional = true }
 sqlite-vec = "0.1.1"
+
+# Windows only: one running copy of the tray app, the "start when I sign in"
+# registry entry, and stopping the app's own background helpers on uninstall.
+[target.'cfg(windows)'.dependencies]
+# 2.5 and later need tauri 2.12; this app is on 2.10.
+tauri-plugin-single-instance = "~2.4"
+winreg = "0.55"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp"] }

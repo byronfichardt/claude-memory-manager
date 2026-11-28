@@ -241,6 +241,12 @@ export interface UninstallReport {
   data_dir_path: string;
 }
 
+export interface LaunchAtLogin {
+  /** False where the app cannot register itself (everything but Windows). */
+  supported: boolean;
+  enabled: boolean;
+}
+
 export interface ExportSummary {
   path: string;
   memory_count: number;

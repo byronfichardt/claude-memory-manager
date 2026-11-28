@@ -27,7 +27,7 @@ pub struct Profile {
 
 /// `~/.claude`.
 pub fn default_dir() -> Option<PathBuf> {
-    dirs::home_dir().map(|h| h.join(".claude"))
+    platform::home_dir().map(|h| h.join(".claude"))
 }
 
 pub fn is_default_dir(dir: &Path) -> bool {
@@ -72,6 +72,11 @@ fn is_connected(profile: &Profile) -> bool {
     bootstrap::is_hook_installed_in(&profile.dir)
         || bootstrap::has_managed_section_in(&profile.dir)
         || installer::is_mcp_registered_in(&profile.dir)
+}
+
+/// True when any piece of the app is installed in any profile on the machine.
+pub fn connected_anywhere() -> bool {
+    detected().iter().any(is_connected)
 }
 
 /// Decide the selection.

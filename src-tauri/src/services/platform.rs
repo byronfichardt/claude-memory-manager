@@ -37,6 +37,21 @@ impl NoConsoleWindow for tokio::process::Command {
     }
 }
 
+/// The user's home folder, resolved the way Claude Code resolves it.
+///
+/// Claude Code (Node's `os.homedir()`) takes `USERPROFILE` on Windows before
+/// asking the system; `dirs::home_dir()` only asks the system. The two have to
+/// agree, or the app would look for `.claude` in a different folder from the
+/// CLI it drives whenever `USERPROFILE` is redirected (a sandbox, a test run
+/// against a throwaway home).
+pub fn home_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    if let Some(profile) = std::env::var_os("USERPROFILE").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(profile));
+    }
+    dirs::home_dir()
+}
+
 /// Where the Claude Code CLI lives.
 ///
 /// GUI apps do not inherit the shell's PATH on macOS, so the native installer's
@@ -44,7 +59,7 @@ impl NoConsoleWindow for tokio::process::Command {
 /// PATH search, because an npm install puts a `claude.cmd` shim elsewhere and
 /// `Command` only resolves bare names to `.exe`.
 pub fn claude_binary_path() -> String {
-    let local_bin = dirs::home_dir().map(|h| h.join(".local").join("bin"));
+    let local_bin = home_dir().map(|h| h.join(".local").join("bin"));
 
     if let Some(ref dir) = local_bin {
         if let Some(found) = first_existing(dir, CLAUDE_BINARY_NAMES) {
@@ -73,6 +88,74 @@ fn first_existing(dir: &Path, names: &[&str]) -> Option<PathBuf> {
 fn find_on_path(names: &[&str]) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path).find_map(|dir| first_existing(&dir, names))
+}
+
+/// Stop every other running copy of this executable and return how many were
+/// stopped.
+///
+/// Each open Claude Code session keeps one copy running as its memory-tools
+/// server, and each of those holds the database open. Windows will not delete
+/// an open file, so "Uninstall cleanly" has to stop them first. Only processes
+/// started from this exact file are touched.
+#[cfg(windows)]
+pub fn stop_other_copies() -> usize {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+    };
+
+    let Ok(this_exe) = std::env::current_exe() else {
+        return 0;
+    };
+    let this_pid = std::process::id();
+    let mut stopped = 0;
+
+    // SAFETY: plain Win32 calls on handles this function opens and closes
+    // itself; every buffer passed is sized by the accompanying length.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return 0;
+        }
+
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+
+        while more {
+            let pid = entry.th32ProcessID;
+            if pid != this_pid && pid != 0 {
+                let process = OpenProcess(
+                    PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | PROCESS_SYNCHRONIZE,
+                    0,
+                    pid,
+                );
+                if !process.is_null() {
+                    let mut buf = [0u16; 1024];
+                    let mut len = buf.len() as u32;
+                    if QueryFullProcessImageNameW(process, 0, buf.as_mut_ptr(), &mut len) != 0 {
+                        let image = PathBuf::from(String::from_utf16_lossy(&buf[..len as usize]));
+                        if same_path(&image, &this_exe) && TerminateProcess(process, 0) != 0 {
+                            // Wait for the handles it held to be released.
+                            WaitForSingleObject(process, 5000);
+                            stopped += 1;
+                        }
+                    }
+                    CloseHandle(process);
+                }
+            }
+            more = Process32NextW(snapshot, &mut entry) != 0;
+        }
+
+        CloseHandle(snapshot);
+    }
+
+    stopped
 }
 
 /// One spelling per directory, so the same repo never becomes two projects.

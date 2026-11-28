@@ -87,7 +87,7 @@ pub struct BootstrapStatus {
 /// protected subdirectories (Documents, Downloads, Desktop) does. We only stat
 /// the top-level entries of `$HOME`, not recurse into them, so this is safe.
 pub fn list_claude_config_dirs() -> Vec<(String, PathBuf)> {
-    let home = match dirs::home_dir() {
+    let home = match platform::home_dir() {
         Some(h) => h,
         None => return Vec::new(),
     };
