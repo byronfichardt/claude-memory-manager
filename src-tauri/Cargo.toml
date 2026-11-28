@@ -11,6 +11,14 @@ crate-type = ["lib", "cdylib", "staticlib"]
 name = "claude-memory-manager"
 path = "src/main.rs"
 
+[features]
+default = ["embeddings"]
+# Local embedding model for the opt-in semantic index (fastembed + a prebuilt,
+# statically linked ONNX Runtime). On Windows that prebuilt library needs the
+# Visual Studio 2022 (v143) C++ toolset to link; with an older toolset build
+# with `--no-default-features`. Recall (hook + MCP) is FTS5 and is unaffected.
+embeddings = ["dep:fastembed"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -26,10 +34,10 @@ walkdir = "2"
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "6"
 uuid = { version = "1", features = ["v4"] }
-tokio = { version = "1", features = ["process", "rt"] }
+tokio = { version = "1", features = ["process", "rt", "io-util"] }
 rusqlite = { version = "0.32", features = ["bundled", "functions", "vtab"] }
 r2d2 = "0.8"
 r2d2_sqlite = "0.25"
 sha2 = "0.10"
-fastembed = "4"
+fastembed = { version = "4", optional = true }
 sqlite-vec = "0.1.1"

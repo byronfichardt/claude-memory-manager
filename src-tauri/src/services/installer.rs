@@ -8,6 +8,7 @@ use serde::Serialize;
 use std::path::Path;
 use std::process::Command;
 
+use crate::services::platform::NoConsoleWindow;
 use crate::services::{bootstrap, ingestion};
 use crate::store::settings;
 
@@ -121,6 +122,7 @@ pub fn register_mcp_in_dir(config_dir: &Path) -> Result<(), String> {
     let _ = Command::new(bootstrap::claude_binary_path())
         .env("CLAUDE_CONFIG_DIR", config_dir)
         .args(["mcp", "remove", MCP_SERVER_NAME, "--scope", "user"])
+        .no_console_window()
         .output();
 
     let mut add_args = vec![
@@ -146,6 +148,7 @@ pub fn register_mcp_in_dir(config_dir: &Path) -> Result<(), String> {
     let output = Command::new(bootstrap::claude_binary_path())
         .env("CLAUDE_CONFIG_DIR", config_dir)
         .args(&add_args)
+        .no_console_window()
         .output()
         .map_err(|e| format!("Failed to run 'claude mcp add' for {}: {}", config_dir.display(), e))?;
 
@@ -205,6 +208,7 @@ pub fn uninstall_everything() -> UninstallReport {
         let output = Command::new(bootstrap::claude_binary_path())
             .env("CLAUDE_CONFIG_DIR", dir)
             .args(["mcp", "remove", MCP_SERVER_NAME, "--scope", "user"])
+            .no_console_window()
             .output();
         let (success, error) = match output {
             Ok(o) if o.status.success() => (true, None),
@@ -236,9 +240,11 @@ pub fn uninstall_everything() -> UninstallReport {
     }
 
     // Step 5: Checkpoint + remove the data directory. The SQLite connection
-    // stays open (it's a process-wide OnceLock) but on macOS/Linux an unlinked
+    // stays open (it's a process-wide OnceLock). On macOS/Linux an unlinked
     // file with open fds is fine — the app keeps running against the deleted
-    // inode until it exits.
+    // inode until it exits. Windows refuses to delete an open file, so there
+    // the database files survive this step (reported below as a failed step)
+    // and have to be deleted by hand after the app and Claude Code have quit.
     crate::store::shutdown();
 
     let data_dir = crate::store::data_dir();

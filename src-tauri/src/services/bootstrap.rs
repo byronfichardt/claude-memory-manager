@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+use crate::services::platform::{self, NoConsoleWindow};
+
 const BEGIN_MARKER: &str = "<!-- claude-memory-manager:start -->";
 const END_MARKER: &str = "<!-- claude-memory-manager:end -->";
 
@@ -245,19 +247,53 @@ pub fn remove_claude_md_section_in(config_dir: &Path) -> Result<(), String> {
 /// the user profile at the start of a session and after compaction.
 const MEMORY_HOOK_EVENTS: [&str; 2] = ["UserPromptSubmit", "SessionStart"];
 
+/// Recognises our hook in both spellings: the shell form
+/// (`"command": "/path/claude-memory-manager --hook"`) and the exec form
+/// (`"command": "C:\\...\\claude-memory-manager.exe", "args": ["--hook"]`).
+fn is_memory_hook_command(hook: &serde_json::Value) -> bool {
+    let command = hook.get("command").and_then(|c| c.as_str()).unwrap_or("");
+    if !command.contains("claude-memory-manager") {
+        return false;
+    }
+    let flag_in_args = hook
+        .get("args")
+        .and_then(|a| a.as_array())
+        .is_some_and(|args| args.iter().any(|a| a.as_str() == Some("--hook")));
+
+    flag_in_args || command.contains("--hook")
+}
+
 fn is_memory_hook_entry(entry: &serde_json::Value) -> bool {
     entry
         .get("hooks")
         .and_then(|h| h.as_array())
-        .map(|arr| {
-            arr.iter().any(|h| {
-                h.get("command")
-                    .and_then(|c| c.as_str())
-                    .map(|c| c.contains("claude-memory-manager") && c.contains("--hook"))
-                    .unwrap_or(false)
-            })
-        })
+        .map(|arr| arr.iter().any(is_memory_hook_command))
         .unwrap_or(false)
+}
+
+/// The hook handler Claude Code should run for `binary_path`.
+///
+/// Unix uses the shell form with a POSIX-quoted path. Windows uses the exec
+/// form: Claude Code spawns the `.exe` directly with `args`, so the path needs
+/// no quoting. The shell form is unusable there because the hook runs in Git
+/// Bash when it is installed and in PowerShell when it is not, and no single
+/// quoting of a path with spaces (the default install location has them)
+/// works in both.
+fn memory_hook_command(binary_path: &str) -> serde_json::Value {
+    if cfg!(windows) {
+        serde_json::json!({
+            "type": "command",
+            "command": binary_path,
+            "args": ["--hook"],
+            "timeout": 10
+        })
+    } else {
+        serde_json::json!({
+            "type": "command",
+            "command": format!("{} --hook", shell_quote(binary_path)),
+            "timeout": 10
+        })
+    }
 }
 
 fn has_memory_hook_for(settings: &serde_json::Value, event: &str) -> bool {
@@ -292,7 +328,7 @@ pub fn ensure_memory_hook_in(config_dir: &Path, binary_path: &str) -> Result<(),
         settings = serde_json::json!({});
     }
 
-    let hook_command = format!("{} --hook", shell_quote(binary_path));
+    let hook_command = memory_hook_command(binary_path);
 
     let obj = settings.as_object_mut().unwrap();
     let hooks = obj
@@ -314,13 +350,7 @@ pub fn ensure_memory_hook_in(config_dir: &Path, binary_path: &str) -> Result<(),
         event_array.retain(|entry| !is_memory_hook_entry(entry));
         event_array.push(serde_json::json!({
             "matcher": "",
-            "hooks": [
-                {
-                    "type": "command",
-                    "command": hook_command,
-                    "timeout": 10
-                }
-            ]
+            "hooks": [hook_command.clone()]
         }));
     }
 
@@ -372,7 +402,7 @@ pub fn memory_hook_needs_upgrade_in(config_dir: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Shell-quote a path so it can be used in a hook command string.
+/// POSIX-shell-quote a path so it can be used in a hook command string.
 fn shell_quote(s: &str) -> String {
     if s.chars().all(|c| c.is_ascii_alphanumeric() || "/_.-".contains(c)) {
         s.to_string()
@@ -487,6 +517,7 @@ pub fn remove_mcp_permissions_in(config_dir: &Path) -> Result<(), String> {
 pub fn is_claude_cli_available() -> bool {
     match std::process::Command::new(claude_binary_path())
         .arg("--version")
+        .no_console_window()
         .output()
     {
         Ok(output) => output.status.success(),
@@ -496,14 +527,10 @@ pub fn is_claude_cli_available() -> bool {
 
 /// Resolve the `claude` binary. macOS GUI apps don't inherit the user's
 /// shell PATH (and shell aliases never propagate), so we use the standard
-/// Claude Code install location. Falls back to bare `claude` for other
-/// platforms or unusual installs.
+/// Claude Code install location. See [`platform::claude_binary_path`] for
+/// the per-OS lookup.
 pub fn claude_binary_path() -> String {
-    if let Some(home) = dirs::home_dir() {
-        let p = home.join(".local/bin/claude");
-        return p.to_string_lossy().to_string();
-    }
-    "claude".to_string()
+    platform::claude_binary_path()
 }
 
 pub fn get_status() -> Result<BootstrapStatus, String> {
@@ -676,6 +703,57 @@ mod memory_hook_tests {
         assert_eq!(s["hooks"]["SessionStart"].as_array().unwrap().len(), 2);
         assert_eq!(s["hooks"]["UserPromptSubmit"].as_array().unwrap().len(), 1);
         assert!(!memory_hook_needs_upgrade_in(&dir));
+    }
+
+    #[test]
+    fn installed_command_is_runnable_for_a_path_with_spaces() {
+        let dir = temp_config_dir();
+        let binary = if cfg!(windows) {
+            r"C:\Users\me\AppData\Local\Claude Memory Manager\claude-memory-manager.exe"
+        } else {
+            "/Applications/Claude Memory Manager.app/Contents/MacOS/claude-memory-manager"
+        };
+
+        ensure_memory_hook_in(&dir, binary).unwrap();
+
+        let s = settings_of(&dir);
+        let hook = &s["hooks"]["UserPromptSubmit"][0]["hooks"][0];
+        if cfg!(windows) {
+            // Exec form: the path is the executable, untouched, and the flag is an argument.
+            assert_eq!(hook["command"], binary);
+            assert_eq!(hook["args"], serde_json::json!(["--hook"]));
+        } else {
+            assert_eq!(hook["command"], format!("'{}' --hook", binary));
+            assert!(hook.get("args").is_none());
+        }
+        assert_eq!(hook["timeout"], 10);
+        assert!(is_hook_installed_in(&dir));
+    }
+
+    #[test]
+    fn both_hook_spellings_are_recognised_and_replaced() {
+        let dir = temp_config_dir();
+        std::fs::write(
+            dir.join("settings.json"),
+            r#"{"hooks":{"UserPromptSubmit":[
+                {"matcher":"","hooks":[{"type":"command","command":"/old/claude-memory-manager --hook"}]},
+                {"matcher":"","hooks":[{"type":"command","command":"C:\\old\\claude-memory-manager.exe","args":["--hook"]}]},
+                {"matcher":"","hooks":[{"type":"command","command":"C:\\old\\claude-memory-manager.exe","args":["--other"]}]}
+            ]}}"#,
+        )
+        .unwrap();
+        assert!(is_hook_installed_in(&dir));
+
+        ensure_memory_hook_in(&dir, "/new/claude-memory-manager").unwrap();
+
+        // Both stale entries are gone, the unrelated one stays, ours is added once.
+        let s = settings_of(&dir);
+        assert_eq!(s["hooks"]["UserPromptSubmit"].as_array().unwrap().len(), 2);
+
+        remove_memory_hook_in(&dir).unwrap();
+        let s = settings_of(&dir);
+        assert_eq!(s["hooks"]["UserPromptSubmit"].as_array().unwrap().len(), 1);
+        assert!(!is_hook_installed_in(&dir));
     }
 
     #[test]

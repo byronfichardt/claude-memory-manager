@@ -5,6 +5,7 @@ use crate::services::installer::{
     self, ConfigDirRegistration, SetupResult, UninstallReport, MCP_SERVER_NAME,
     SETTING_CUSTOM_DB_DIR, SETTING_HOOK_ENABLED,
 };
+use crate::services::platform::NoConsoleWindow;
 use crate::services::{bootstrap, claude_api, dreamer, embeddings, organizer, portable};
 use crate::store::{dreams, edges, history, memories, repo_edges, settings, snapshots, topics};
 
@@ -201,6 +202,7 @@ pub fn unregister_mcp_server() -> Result<Vec<ConfigDirRegistration>, String> {
             let result = Command::new(bootstrap::claude_binary_path())
                 .env("CLAUDE_CONFIG_DIR", &dir)
                 .args(["mcp", "remove", MCP_SERVER_NAME, "--scope", "user"])
+                .no_console_window()
                 .output();
 
             let (success, error) = match result {

@@ -107,7 +107,9 @@ pub fn run() -> io::Result<()> {
             continue;
         }
 
-        let request: JsonRpcRequest = match serde_json::from_str(line.trim()) {
+        // A byte-order mark can precede the first line when a Windows shell
+        // pipes the request in by hand.
+        let request: JsonRpcRequest = match serde_json::from_str(line.trim().trim_start_matches('\u{feff}')) {
             Ok(r) => r,
             Err(e) => {
                 eprintln!("[mcp] parse error: {} (line: {})", e, line.trim());

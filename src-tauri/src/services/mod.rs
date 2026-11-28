@@ -11,6 +11,7 @@ pub mod maintenance;
 pub mod mcp_server;
 pub mod organizer;
 pub mod perf;
+pub mod platform;
 pub mod portable;
 pub mod project;
 pub mod ranking;

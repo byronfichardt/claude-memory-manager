@@ -82,7 +82,8 @@ fn append_startup_log(msg: &str) {
 /// Lookup order:
 /// 1. `CLAUDE_MEMORY_DB_DIR` environment variable (escape hatch for users whose
 ///    endpoint protection tools monitor the default hidden home directory)
-/// 2. `~/.claude-memory-manager/` (default)
+/// 2. `~/.claude-memory-manager/` (default; on Windows `~` is `%USERPROFILE%`,
+///    so `C:\Users\<name>\.claude-memory-manager\`, next to `.claude`)
 ///
 /// The DB will be migrated from older locations if found.
 pub fn db_path() -> PathBuf {
@@ -142,7 +143,9 @@ fn migrate_from_old_locations(new_dir: &std::path::Path) {
 
     let candidates = [
         // Previous default: ~/.claude-memory-manager (same as current, no-op)
-        // ~/Library/Application Support/claude-memory-manager (macOS original)
+        // ~/Library/Application Support/claude-memory-manager (macOS original).
+        // On Windows this resolves to %LOCALAPPDATA%\claude-memory-manager,
+        // which no release ever used, so the lookup finds nothing there.
         dirs::data_local_dir().map(|d| d.join("claude-memory-manager")),
         // ~/.claude-memory-manager fallback
         Some(home.join(".claude-memory-manager")),

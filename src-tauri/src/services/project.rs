@@ -5,6 +5,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::services::platform;
+
 /// How recently another session's pointer must have changed to be used as the
 /// fallback when a server can't identify its own session.
 const ACTIVE_PROJECT_TTL_SECS: u64 = 600;
@@ -26,12 +28,12 @@ pub fn find_git_root(start: &Path) -> Option<PathBuf> {
         let git = dir.join(".git");
         // .git can be a directory (normal repo) or a file (worktree/submodule)
         if git.exists() {
-            return Some(dir.to_path_buf());
+            return Some(platform::normalize_project_path(dir));
         }
 
         // Stop at $HOME — don't resolve "anything under ~" as a project
         if let Some(ref h) = home {
-            if dir == h.as_path() {
+            if platform::same_path(dir, h) {
                 return None;
             }
         }
@@ -42,8 +44,9 @@ pub fn find_git_root(start: &Path) -> Option<PathBuf> {
     None
 }
 
-/// Path segment Claude Code uses for its per-ticket worktrees.
-const CLAUDE_WORKTREE_SEGMENT: &str = ".claude/worktrees/";
+/// Path segment Claude Code uses for its per-ticket worktrees, in the Unix
+/// and the Windows spelling. Stored project strings can hold either.
+const CLAUDE_WORKTREE_SEGMENTS: [&str; 2] = [".claude/worktrees/", ".claude\\worktrees\\"];
 
 /// Settings key holding a JSON object of `{ "<path prefix>": "<canonical path>" }`.
 /// Used for checkouts that are genuine clones rather than worktrees (e.g. the
@@ -83,8 +86,8 @@ fn main_worktree_of(path: &Path) -> Option<PathBuf> {
 /// (the directory is gone but the recorded project string persists in the store).
 fn strip_claude_worktree_suffix(path: &Path) -> Option<PathBuf> {
     let s = path.to_string_lossy();
-    let idx = s.find(CLAUDE_WORKTREE_SEGMENT)?;
-    Some(PathBuf::from(s[..idx].trim_end_matches('/').to_string()))
+    let idx = CLAUDE_WORKTREE_SEGMENTS.iter().filter_map(|seg| s.find(seg)).min()?;
+    Some(PathBuf::from(s[..idx].trim_end_matches(['/', '\\']).to_string()))
 }
 
 /// Read the user-configured alias table. Any problem yields an empty table —
@@ -101,6 +104,9 @@ pub fn canonical_project_with_aliases(path: &Path, aliases: &HashMap<String, Str
     let collapsed = main_worktree_of(path)
         .or_else(|| strip_claude_worktree_suffix(path))
         .unwrap_or_else(|| path.to_path_buf());
+    // Git writes `gitdir:` with forward slashes on Windows, and callers pass
+    // either separator; settle on one spelling before the path becomes a key.
+    let collapsed = platform::normalize_project_path(&collapsed);
     match aliases.get(collapsed.to_string_lossy().as_ref()) {
         Some(target) => PathBuf::from(target),
         None => collapsed,
@@ -128,7 +134,7 @@ pub fn resolve_project(cwd: &Path) -> Option<PathBuf> {
 /// both have parent /Users/byron/projects/personal — returns true.
 pub fn shared_parent(a: &Path, b: &Path) -> bool {
     match (a.parent(), b.parent()) {
-        (Some(pa), Some(pb)) => pa == pb,
+        (Some(pa), Some(pb)) => platform::same_path(pa, pb),
         _ => false,
     }
 }
@@ -151,7 +157,7 @@ pub fn project_affinity(memory_project: Option<&str>, current: Option<&Path>) ->
         (None, Some(_)) => 0.0,
         (Some(mp), Some(cp)) => {
             let mp_path = Path::new(mp);
-            if mp_path == cp {
+            if platform::same_path(mp_path, cp) {
                 PROJECT_AFFINITY_EXACT
             } else if shared_parent(mp_path, cp) {
                 PROJECT_AFFINITY_SHARED_PARENT
@@ -354,15 +360,18 @@ fn parse_path(s: &str) -> Option<PathBuf> {
 }
 
 /// Best-effort extraction of absolute paths from a Bash command string.
-/// Looks for tokens starting with `/` that look like paths.
+/// Looks for tokens that look like absolute paths: `/...` on Unix; on Windows
+/// (where the Bash tool is Git Bash) `/d/...`, `D:/...` and `D:\...`.
 fn extract_abs_paths_from_bash(cmd: &str) -> Vec<PathBuf> {
     let mut out = Vec::new();
     // Split on whitespace, also break on common shell separators
     for token in cmd.split(|c: char| c.is_whitespace() || c == '|' || c == ';' || c == '&' || c == '"' || c == '\'') {
-        if token.starts_with('/') && token.len() > 1 {
-            // Strip trailing punctuation
-            let cleaned = token.trim_end_matches(|c: char| matches!(c, ',' | '.' | ';' | ':' | ')' | ']'));
-            let p = PathBuf::from(cleaned);
+        if token.len() < 2 {
+            continue;
+        }
+        // Strip trailing punctuation
+        let cleaned = token.trim_end_matches(|c: char| matches!(c, ',' | '.' | ';' | ':' | ')' | ']'));
+        if let Some(p) = platform::shell_token_to_path(cleaned) {
             if p.is_absolute() {
                 out.push(p);
             }

@@ -62,11 +62,15 @@ pub fn run() -> Result<(), String> {
         .read_to_string(&mut input)
         .map_err(|e| format!("read stdin: {}", e))?;
 
+    // Windows PowerShell puts a UTF-8 byte-order mark in front of text it
+    // pipes to a program; serde_json rejects it.
+    let input = input.trim_start_matches('\u{feff}');
+
     if input.trim().is_empty() {
         return Ok(());
     }
 
-    let event: HookEvent = serde_json::from_str(&input)
+    let event: HookEvent = serde_json::from_str(input)
         .map_err(|e| format!("parse hook event: {}", e))?;
 
     if event.hook_event_name == "SessionStart" {

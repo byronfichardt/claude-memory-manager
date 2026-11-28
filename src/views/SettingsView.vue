@@ -1074,10 +1074,11 @@ function goHome() {
           <div class="row-main">
             <div class="label">Uninstall cleanly</div>
             <p class="sub">
-              macOS doesn't run code when you drag the app to Trash, so
-              bootstrap artifacts (CLAUDE.md section, settings.json hook, MCP
+              Removing the app (dragging it to the Trash on macOS, uninstalling
+              it on Windows) runs none of our cleanup code, so bootstrap
+              artifacts (CLAUDE.md section, settings.json hook, MCP
               registration, <code class="inline-code">~/.claude-memory-manager/</code>)
-              would be left behind. Click this before moving the app to Trash.
+              would be left behind. Click this before removing the app.
               <strong class="danger-strong">All memories will be deleted.</strong>
             </p>
           </div>
@@ -1125,8 +1126,9 @@ function goHome() {
             </span>
           </div>
           <p class="sub">
-            You can now quit this app and drag
-            <code class="inline-code">Claude Memory Manager.app</code> to the Trash.
+            You can now quit this app and remove it: drag
+            <code class="inline-code">Claude Memory Manager.app</code> to the Trash
+            on macOS, or uninstall it from Settings → Apps on Windows.
             {{ uninstallReport.data_dir_removed
               ? "Data directory removed."
               : `Data directory still at ${uninstallReport.data_dir_path}.` }}

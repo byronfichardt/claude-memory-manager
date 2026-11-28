@@ -15,8 +15,18 @@ use std::sync::{
     Mutex, OnceLock,
 };
 
+#[cfg(feature = "embeddings")]
 use fastembed::{EmbeddingModel, InitOptions, TextEmbedding};
 use rusqlite::params;
+
+/// Built without the `embeddings` feature there is no model to hold. An
+/// uninhabited stand-in keeps the model slot's type, so every "is the model
+/// ready?" check is simply false and callers fall back to FTS5 as usual.
+#[cfg(not(feature = "embeddings"))]
+enum TextEmbedding {}
+
+const ERR_NOT_COMPILED_IN: &str =
+    "Semantic search is not available in this build (compiled without the `embeddings` feature).";
 use serde::{Deserialize, Serialize};
 
 use crate::store::{self, settings, with_conn};
@@ -162,6 +172,9 @@ fn prune_orphan_embeddings() -> Result<usize, String> {
 
 /// Enable semantic search: persist setting, then start background init + sweep.
 pub fn enable() -> Result<(), String> {
+    if !cfg!(feature = "embeddings") {
+        return Err(ERR_NOT_COMPILED_IN.to_string());
+    }
     settings::set_bool(SETTING_ENABLED, true)?;
     spawn_init_and_sweep();
     Ok(())
@@ -194,10 +207,17 @@ fn spawn_init_and_sweep() {
     });
 }
 
+#[cfg(not(feature = "embeddings"))]
+fn init_model_blocking() -> Result<(), String> {
+    Err(ERR_NOT_COMPILED_IN.to_string())
+}
+
+#[cfg(feature = "embeddings")]
 fn model_cache_dir() -> std::path::PathBuf {
     store::data_dir().join("models")
 }
 
+#[cfg(feature = "embeddings")]
 fn init_model_blocking() -> Result<(), String> {
     if is_model_ready() {
         return Ok(());
@@ -226,7 +246,13 @@ fn init_model_blocking() -> Result<(), String> {
 
 // ── Embedding generation ──────────────────────────────────────────────────────
 
+#[cfg(not(feature = "embeddings"))]
+pub fn embed(_texts: &[&str]) -> Option<Vec<Vec<f32>>> {
+    None
+}
+
 /// Generate embeddings for a slice of texts. Returns None if model not ready.
+#[cfg(feature = "embeddings")]
 pub fn embed(texts: &[&str]) -> Option<Vec<Vec<f32>>> {
     let guard = MODEL.get()?.lock().ok()?;
     let model = guard.as_ref()?;

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use tokio::process::Command;
 
 use crate::services::bootstrap::list_claude_config_dirs;
+use crate::services::platform::NoConsoleWindow;
 use crate::store::settings;
 
 fn resolve_claude_binary() -> String {
@@ -64,52 +65,110 @@ fn is_default_config_dir(dir: &Path) -> bool {
 /// names its keychain entry after that variable, so a default-profile login made
 /// without it is invisible to a CLI that has it, and vice versa. See
 /// [`ClaudeClient::new`] for how the right choice is found.
+///
+/// Windows needs none of the keychain workarounds: a GUI app inherits the full
+/// user environment and the CLI keeps its login in `.credentials.json`. Only
+/// `CLAUDE_CONFIG_DIR` and the `~/.local/bin` PATH entry apply there.
 fn apply_cli_env(cmd: &mut Command, config_env: Option<&PathBuf>) {
     let home = dirs::home_dir();
 
-    if let Some(ref h) = home {
-        cmd.env("HOME", h);
-    }
     match config_env {
         Some(dir) => cmd.env("CLAUDE_CONFIG_DIR", dir),
         None => cmd.env_remove("CLAUDE_CONFIG_DIR"),
     };
 
-    // Keychain lookup fails outright without a username. Fall back to the home
-    // directory's name, which matches the account name on macOS.
-    let user = std::env::var("USER")
-        .ok()
-        .or_else(|| std::env::var("LOGNAME").ok())
-        .or_else(|| {
-            home.as_ref()
-                .and_then(|h| h.file_name())
-                .map(|n| n.to_string_lossy().to_string())
-        });
-    if let Some(user) = user {
-        cmd.env("USER", &user);
-        cmd.env("LOGNAME", &user);
+    #[cfg(unix)]
+    {
+        if let Some(ref h) = home {
+            cmd.env("HOME", h);
+        }
+
+        // Keychain lookup fails outright without a username. Fall back to the
+        // home directory's name, which matches the account name on macOS.
+        let user = std::env::var("USER")
+            .ok()
+            .or_else(|| std::env::var("LOGNAME").ok())
+            .or_else(|| {
+                home.as_ref()
+                    .and_then(|h| h.file_name())
+                    .map(|n| n.to_string_lossy().to_string())
+            });
+        if let Some(user) = user {
+            cmd.env("USER", &user);
+            cmd.env("LOGNAME", &user);
+        }
     }
 
     // A Finder-launched app's PATH omits the usual install locations; the CLI
     // shells out to `security` (keychain) and `git`, so keep them reachable.
-    let mut path = std::env::var("PATH").unwrap_or_default();
-    for extra in ["/usr/bin", "/bin", "/usr/sbin", "/sbin", "/usr/local/bin"] {
-        if !path.split(':').any(|p| p == extra) {
-            if !path.is_empty() {
-                path.push(':');
-            }
-            path.push_str(extra);
-        }
-    }
+    let mut path_dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    let mut extras: Vec<PathBuf> = Vec::new();
+    #[cfg(unix)]
+    extras.extend(
+        ["/usr/bin", "/bin", "/usr/sbin", "/sbin", "/usr/local/bin"]
+            .iter()
+            .map(PathBuf::from),
+    );
     if let Some(ref h) = home {
-        let local_bin = h.join(".local/bin");
-        let local_bin = local_bin.to_string_lossy();
-        if !path.split(':').any(|p| p == local_bin) {
-            path.push(':');
-            path.push_str(&local_bin);
+        extras.push(h.join(".local").join("bin"));
+    }
+    for extra in extras {
+        if !path_dirs.contains(&extra) {
+            path_dirs.push(extra);
         }
     }
-    cmd.env("PATH", path);
+    if let Ok(path) = std::env::join_paths(path_dirs) {
+        cmd.env("PATH", path);
+    }
+
+    cmd.no_console_window();
+}
+
+/// The script that signs the organizer's profile in, and how to open it in a
+/// terminal window: (file name, contents, launcher program, launcher args
+/// placed before the script path).
+fn login_script(
+    binary: &str,
+    config_dir: Option<&Path>,
+) -> (&'static str, String, &'static str, &'static [&'static str]) {
+    const DONE: &str = "Done - you can close this window and return to Claude Memory Manager.";
+    let custom_dir = config_dir.filter(|d| !is_default_config_dir(d));
+
+    if cfg!(windows) {
+        // cmd.exe: `set "NAME=value"` takes the value literally up to the last
+        // quote, and a doubled percent sign is a literal one.
+        let env_line = match custom_dir {
+            Some(dir) => format!(
+                "set \"CLAUDE_CONFIG_DIR={}\"\r\n",
+                dir.to_string_lossy().replace('%', "%%")
+            ),
+            None => "set CLAUDE_CONFIG_DIR=\r\n".to_string(),
+        };
+        let script = format!(
+            "@echo off\r\n{}\"{}\" auth login\r\necho.\r\necho {}\r\npause\r\n",
+            env_line,
+            binary.replace('%', "%%"),
+            DONE
+        );
+        // `/k` keeps the window open if the script fails before `pause`.
+        ("claude-memory-manager-login.cmd", script, "cmd.exe", &["/k"])
+    } else {
+        let quote = |s: &str| format!("'{}'", s.replace('\'', r"'\''"));
+        let env_line = match custom_dir {
+            Some(dir) => format!("export CLAUDE_CONFIG_DIR={}\n", quote(&dir.to_string_lossy())),
+            None => "unset CLAUDE_CONFIG_DIR\n".to_string(),
+        };
+        let script = format!(
+            "#!/bin/zsh\n{}{} auth login\necho\necho '{}'\n",
+            env_line,
+            quote(binary),
+            DONE
+        );
+        // macOS opens a `.command` file in Terminal.
+        ("claude-memory-manager-login.command", script, "open", &[])
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -215,24 +274,15 @@ impl ClaudeClient {
         Ok(())
     }
 
-    /// Opens Terminal running `claude auth login` for the organizer's profile, so
-    /// the user never has to type a command. The OAuth flow is interactive, so it
-    /// can't run headless inside the app.
+    /// Opens a terminal window (Terminal on macOS, a console on Windows) running
+    /// `claude auth login` for the organizer's profile, so the user never has to
+    /// type a command. The OAuth flow is interactive, so it can't run headless
+    /// inside the app.
     pub fn open_login(&self) -> Result<(), String> {
-        let quote = |s: &str| format!("'{}'", s.replace('\'', r"'\''"));
-        let env_line = match self.config_dir.as_deref() {
-            Some(dir) if !is_default_config_dir(dir) => {
-                format!("export CLAUDE_CONFIG_DIR={}\n", quote(&dir.to_string_lossy()))
-            }
-            _ => "unset CLAUDE_CONFIG_DIR\n".to_string(),
-        };
-        let script = format!(
-            "#!/bin/zsh\n{}{} auth login\necho\necho 'Done — you can close this window and return to Claude Memory Manager.'\n",
-            env_line,
-            quote(&self.binary)
-        );
+        let (file_name, script, launcher, launcher_args) =
+            login_script(&self.binary, self.config_dir.as_deref());
 
-        let path = std::env::temp_dir().join("claude-memory-manager-login.command");
+        let path = std::env::temp_dir().join(file_name);
         std::fs::write(&path, script).map_err(|e| format!("write login script: {}", e))?;
         #[cfg(unix)]
         {
@@ -241,11 +291,26 @@ impl ClaudeClient {
                 .map_err(|e| format!("make login script executable: {}", e))?;
         }
 
-        std::process::Command::new("open")
-            .arg(&path)
-            .status()
-            .map_err(|e| format!("open Terminal: {}", e))
-            .and_then(|s| if s.success() { Ok(()) } else { Err("open Terminal failed".into()) })
+        let mut cmd = std::process::Command::new(launcher);
+        cmd.args(launcher_args).arg(&path);
+
+        #[cfg(windows)]
+        {
+            // The app has no console of its own; give the sign-in its own
+            // window and return at once instead of waiting for it to close.
+            use std::os::windows::process::CommandExt;
+            const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+            cmd.creation_flags(CREATE_NEW_CONSOLE);
+            cmd.spawn()
+                .map(|_| ())
+                .map_err(|e| format!("open sign-in window: {}", e))
+        }
+        #[cfg(not(windows))]
+        {
+            cmd.status()
+                .map_err(|e| format!("open Terminal: {}", e))
+                .and_then(|s| if s.success() { Ok(()) } else { Err("open Terminal failed".into()) })
+        }
     }
 
     /// Send a prompt to Claude via the CLI and return the text response.
@@ -265,9 +330,11 @@ impl ClaudeClient {
     ) -> Result<AnalyzeResponse, String> {
         let full_prompt = format!("{}\n\n---\n\n{}", system, prompt);
 
+        // The prompt goes in on stdin, not as an argument: a batch of memories
+        // or transcripts runs to hundreds of KB, and Windows caps a whole
+        // command line at 32,767 characters (Linux caps one argument at 128 KB).
         let mut cmd = Command::new(&self.binary);
         cmd.arg("-p")
-            .arg(&full_prompt)
             .arg("--output-format")
             .arg("text")
             // Skip loading any MCP servers (critical — prevents recursive spawning
@@ -286,14 +353,27 @@ impl ClaudeClient {
         }
 
         apply_cli_env(&mut cmd, self.config_env.as_ref());
-        // The CLI waits ~3s for stdin before giving up; close it so each call
-        // doesn't pay that penalty.
-        cmd.stdin(std::process::Stdio::null());
+        cmd.stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
 
-        let output = cmd
-            .output()
-            .await
+        let mut child = cmd
+            .spawn()
             .map_err(|e| format!("Failed to spawn 'claude' CLI: {}. Is Claude Code installed?", e))?;
+
+        // The CLI reads stdin to EOF before it prints anything, so write the
+        // whole prompt, then close the pipe. A write error means the CLI quit
+        // early (e.g. not logged in); its own output below says why.
+        if let Some(mut stdin) = child.stdin.take() {
+            use tokio::io::AsyncWriteExt;
+            let _ = stdin.write_all(full_prompt.as_bytes()).await;
+            let _ = stdin.shutdown().await;
+        }
+
+        let output = child
+            .wait_with_output()
+            .await
+            .map_err(|e| format!("Failed to run 'claude' CLI: {}", e))?;
 
         if !output.status.success() {
             // Auth failures ("Not logged in", "OAuth session expired") are

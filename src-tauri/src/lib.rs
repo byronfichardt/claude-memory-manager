@@ -119,7 +119,36 @@ pub fn run() {
 
             if let Some(tray) = app.tray_by_id("main") {
                 tray.set_menu(Some(menu))?;
+
+                // macOS: a menu-bar item opens its menu on click.
+                #[cfg(target_os = "macos")]
                 let _ = tray.set_show_menu_on_left_click(true);
+
+                // Windows / Linux: the configured tray icon is a black template
+                // image that only macOS recolours, so it vanishes on a dark
+                // taskbar — use the full-colour app icon. A notification-area
+                // icon opens its app on left click and its menu on right click.
+                #[cfg(not(target_os = "macos"))]
+                {
+                    if let Some(icon) = app.default_window_icon() {
+                        let _ = tray.set_icon(Some(icon.clone()));
+                    }
+                    let _ = tray.set_show_menu_on_left_click(false);
+                    tray.on_tray_icon_event(|tray, event| {
+                        if let tauri::tray::TrayIconEvent::Click {
+                            button: tauri::tray::MouseButton::Left,
+                            button_state: tauri::tray::MouseButtonState::Up,
+                            ..
+                        } = event
+                        {
+                            if let Some(window) = tray.app_handle().get_webview_window("main") {
+                                let _ = window.show();
+                                let _ = window.unminimize();
+                                let _ = window.set_focus();
+                            }
+                        }
+                    });
+                }
 
                 let app_handle = app.handle().clone();
                 tray.on_menu_event(move |_app, event| {
