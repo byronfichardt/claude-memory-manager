@@ -1,4 +1,4 @@
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 mod commands;
 mod models;
@@ -16,13 +16,59 @@ pub fn run_hook() -> Result<(), String> {
     services::hook::run()
 }
 
+/// Take the app out of every Claude Code profile (hook, permission, MCP
+/// server, CLAUDE.md section) without a window and without touching the
+/// memory store.
+pub fn run_disconnect() {
+    for step in services::installer::disconnect_everywhere() {
+        if let Some(error) = step.error {
+            eprintln!("{}: {}", step.label, error);
+        }
+    }
+}
+
+/// Emitted to the window when the background first-run setup has finished, so
+/// a dashboard that was already open stops saying "not set up yet".
+const EVENT_SETUP_FINISHED: &str = "setup-finished";
+
+/// Set to any value to let a second copy of the tray app start, e.g. a
+/// development build next to the installed one.
+#[cfg(windows)]
+const ENV_ALLOW_SECOND_COPY: &str = "CLAUDE_MEMORY_ALLOW_SECOND_COPY";
+
+fn show_dashboard(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     if let Err(e) = store::init() {
         eprintln!("Failed to init store: {}", e);
     }
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+
+    // Windows: one copy of the tray app. Starting it again hands over to the
+    // copy that is already running, which brings its window forward. This has
+    // to be the first plugin. `--hook`, `--mcp-server` and `--disconnect`
+    // never get here (see main.rs), so they still run side by side.
+    #[cfg(windows)]
+    let builder = if std::env::var_os(ENV_ALLOW_SECOND_COPY).is_some() {
+        builder
+    } else {
+        builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            // A second sign-in start has nothing to show.
+            if !argv.iter().any(|a| a == services::autostart::AUTOSTART_FLAG) {
+                show_dashboard(app);
+            }
+        }))
+    };
+
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -58,9 +104,14 @@ pub fn run() {
             commands::autopilot::get_hook_status,
             commands::autopilot::install_hook,
             commands::autopilot::uninstall_hook,
+            commands::autopilot::set_claude_profile_enabled,
             commands::autopilot::get_related_memories,
             commands::autopilot::store_memory_count,
             commands::autopilot::uninstall_everything,
+            commands::autopilot::get_launch_at_login,
+            commands::autopilot::set_launch_at_login,
+            commands::autopilot::get_os,
+            commands::autopilot::quit_app,
             commands::autopilot::export_memories,
             commands::autopilot::import_memories,
             commands::autopilot::get_repo_graph,
@@ -91,12 +142,27 @@ pub fn run() {
 
             services::maintenance::spawn(Some(app.handle().clone()));
 
-            // Force-hide the main window on launch. macOS state restoration
-            // can re-show the window after a restart, overriding the
-            // `visible: false` config. This ensures we always start hidden.
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.hide();
+            // macOS: a menu-bar app. Force-hide the main window on launch,
+            // because state restoration can re-show it after a restart,
+            // overriding the `visible: false` config.
+            #[cfg(target_os = "macos")]
+            {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.hide();
+                }
             }
+
+            // Windows / Linux: starting the app opens the dashboard, with its
+            // taskbar button; the notification-area icon alone looks like
+            // nothing happened. A start at sign-in stays in the tray.
+            #[cfg(not(target_os = "macos"))]
+            {
+                if !services::autostart::started_at_sign_in() {
+                    show_dashboard(app.handle());
+                }
+            }
+
+            let startup_entry = app.package_info().name.clone();
 
             // Build a right-click context menu for the tray icon
             let menu = tauri::menu::MenuBuilder::new(app)
@@ -119,17 +185,37 @@ pub fn run() {
 
             if let Some(tray) = app.tray_by_id("main") {
                 tray.set_menu(Some(menu))?;
+
+                // macOS: a menu-bar item opens its menu on click.
+                #[cfg(target_os = "macos")]
                 let _ = tray.set_show_menu_on_left_click(true);
+
+                // Windows / Linux: the configured tray icon is a black template
+                // image that only macOS recolours, so it vanishes on a dark
+                // taskbar — use the full-colour app icon. A notification-area
+                // icon opens its app on left click and its menu on right click.
+                #[cfg(not(target_os = "macos"))]
+                {
+                    if let Some(icon) = app.default_window_icon() {
+                        let _ = tray.set_icon(Some(icon.clone()));
+                    }
+                    let _ = tray.set_show_menu_on_left_click(false);
+                    tray.on_tray_icon_event(|tray, event| {
+                        if let tauri::tray::TrayIconEvent::Click {
+                            button: tauri::tray::MouseButton::Left,
+                            button_state: tauri::tray::MouseButtonState::Up,
+                            ..
+                        } = event
+                        {
+                            show_dashboard(tray.app_handle());
+                        }
+                    });
+                }
 
                 let app_handle = app.handle().clone();
                 tray.on_menu_event(move |_app, event| {
                     match event.id().as_ref() {
-                        "open_dashboard" => {
-                            if let Some(window) = app_handle.get_webview_window("main") {
-                                let _ = window.show();
-                                let _ = window.set_focus();
-                            }
-                        }
+                        "open_dashboard" => show_dashboard(&app_handle),
                         "quit" => {
                             store::shutdown();
                             std::process::exit(0);
@@ -142,9 +228,13 @@ pub fn run() {
             // Kick off first-run auto-bootstrap on a background thread so it
             // doesn't block the tray/window init. Idempotent via a marker
             // file at <data_dir>/first-run.json.
-            std::thread::spawn(|| {
+            let setup_handle = app.handle().clone();
+            std::thread::spawn(move || {
                 services::installer::maybe_auto_bootstrap();
                 services::installer::upgrade_installed_hooks();
+                services::installer::upgrade_default_profile_registration();
+                services::autostart::apply_saved_choice(&startup_entry);
+                let _ = setup_handle.emit(EVENT_SETUP_FINISHED, ());
             });
 
             // Start background model download + sweep if semantic search was

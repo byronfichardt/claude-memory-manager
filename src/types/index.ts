@@ -52,6 +52,10 @@ export interface ConfigDirStatus {
   claude_md_present: boolean;
   managed_section_present: boolean;
   permissions_granted: boolean;
+  /** The stock ~/.claude profile. */
+  is_default: boolean;
+  /** The app is in use with this profile. */
+  selected: boolean;
 }
 
 export interface BootstrapStatus {
@@ -235,6 +239,12 @@ export interface UninstallReport {
   steps: UninstallStep[];
   data_dir_removed: boolean;
   data_dir_path: string;
+}
+
+export interface LaunchAtLogin {
+  /** False where the app cannot register itself (everything but Windows). */
+  supported: boolean;
+  enabled: boolean;
 }
 
 export interface ExportSummary {

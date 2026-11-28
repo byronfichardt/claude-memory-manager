@@ -264,14 +264,14 @@ mod tests {
 
     #[test]
     fn global_rule_beats_same_project_note_when_relevance_is_equal() {
-        let repo = Path::new("/Users/byron/projects/personal/aethermon");
+        let repo = Path::new("/Users/alex/projects/personal/quokka");
         let now = 1_700_000_000;
 
         let rule = combined_score(1.0, Some("feedback"), None, Some(repo), 0.0, 0, now, now);
         let note = combined_score(
             1.0,
             Some("project"),
-            Some("/Users/byron/projects/personal/aethermon"),
+            Some("/Users/alex/projects/personal/quokka"),
             Some(repo),
             0.0,
             0,
@@ -287,9 +287,9 @@ mod tests {
 
     #[test]
     fn proof_legacy_score_buries_the_rule_new_score_does_not() {
-        let repo = Path::new("/Users/byron/projects/personal/aethermon");
+        let repo = Path::new("/Users/alex/projects/personal/quokka");
         let now = 1_700_000_000;
-        let note_project = Some("/Users/byron/projects/personal/aethermon");
+        let note_project = Some("/Users/alex/projects/personal/quokka");
 
         let legacy_rule =
             combined_score_legacy(1.0, Some("feedback"), None, Some(repo), 0.0);
@@ -319,14 +319,14 @@ mod tests {
 
     #[test]
     fn proof_usage_and_recency_break_a_bm25_tie_legacy_cannot() {
-        let repo = Path::new("/Users/byron/projects/personal/aethermon");
+        let repo = Path::new("/Users/alex/projects/personal/quokka");
         let now = 1_700_000_000;
         let stale = now - (180 * 24 * 3600);
 
         let legacy_hot =
-            combined_score_legacy(0.8, Some("project"), Some("/Users/byron/projects/personal/aethermon"), Some(repo), 0.0);
+            combined_score_legacy(0.8, Some("project"), Some("/Users/alex/projects/personal/quokka"), Some(repo), 0.0);
         let legacy_cold =
-            combined_score_legacy(0.8, Some("project"), Some("/Users/byron/projects/personal/aethermon"), Some(repo), 0.0);
+            combined_score_legacy(0.8, Some("project"), Some("/Users/alex/projects/personal/quokka"), Some(repo), 0.0);
         assert!(
             (legacy_hot - legacy_cold).abs() < 1e-12,
             "legacy has no usage/recency term, so these must tie"
@@ -335,7 +335,7 @@ mod tests {
         let hot = combined_score(
             0.8,
             Some("project"),
-            Some("/Users/byron/projects/personal/aethermon"),
+            Some("/Users/alex/projects/personal/quokka"),
             Some(repo),
             0.0,
             80,
@@ -345,7 +345,7 @@ mod tests {
         let cold = combined_score(
             0.8,
             Some("project"),
-            Some("/Users/byron/projects/personal/aethermon"),
+            Some("/Users/alex/projects/personal/quokka"),
             Some(repo),
             0.0,
             0,
@@ -406,17 +406,17 @@ mod tests {
 
     #[test]
     fn only_rules_that_apply_here_are_eligible_for_the_reserved_slot() {
-        let here = Path::new("/Users/byron/projects/work/shopify-sanity-connector");
+        let here = Path::new("/Users/alex/projects/work/storefront-connector");
 
         assert!(is_applicable_standing_rule(Some("feedback"), None, Some(here)));
         assert!(is_applicable_standing_rule(
             Some("feedback"),
-            Some("/Users/byron/projects/work/shopify-sanity-connector"),
+            Some("/Users/alex/projects/work/storefront-connector"),
             Some(here)
         ));
         assert!(!is_applicable_standing_rule(
             Some("feedback"),
-            Some("/Users/byron/projects/personal/aethermon"),
+            Some("/Users/alex/projects/personal/quokka"),
             Some(here)
         ));
         assert!(!is_applicable_standing_rule(Some("project"), None, Some(here)));
@@ -429,7 +429,7 @@ mod tests {
         assert_eq!(kind_label(None), "project note");
         assert_eq!(scope_label(None), "global");
         assert_eq!(scope_label(Some("")), "global");
-        assert_eq!(scope_label(Some("/Users/byron/projects/personal/aethermon")), "aethermon");
+        assert_eq!(scope_label(Some("/Users/alex/projects/personal/quokka")), "quokka");
         assert_eq!(
             context_tag(Some("feedback"), None),
             "standing rule · global"

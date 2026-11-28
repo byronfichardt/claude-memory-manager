@@ -61,25 +61,17 @@ struct Transcript {
     project_slug: String,
 }
 
-/// Find and summarise the N most recent session transcripts.
+/// Find and summarise the N most recent session transcripts, across every
+/// Claude profile the app is in use with.
 fn collect_recent_transcripts(limit: usize) -> Vec<(String, String)> {
-    let projects_dir = match dirs::home_dir() {
-        Some(h) => h.join(".claude").join("projects"),
-        None => return Vec::new(),
-    };
-
-    if !projects_dir.is_dir() {
-        return Vec::new();
-    }
-
     let mut files: Vec<Transcript> = Vec::new();
 
-    let project_entries = match std::fs::read_dir(&projects_dir) {
-        Ok(e) => e,
-        Err(_) => return Vec::new(),
-    };
+    let project_entries = crate::services::profiles::selected()
+        .into_iter()
+        .filter_map(|profile| std::fs::read_dir(profile.dir.join("projects")).ok())
+        .flat_map(|entries| entries.flatten());
 
-    for project_entry in project_entries.flatten() {
+    for project_entry in project_entries {
         let project_path = project_entry.path();
         if !project_path.is_dir() {
             continue;

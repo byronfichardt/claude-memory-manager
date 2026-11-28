@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, markRaw, onMounted, onUnmounted, watch } from "vue";
+import { ref, computed, markRaw, onMounted, onUnmounted, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useAppStore } from "@/stores/app";
 import { useTauri } from "@/composables/useTauri";
@@ -14,6 +14,7 @@ import type {
   ImportMode,
   EmbeddingStatus,
   AuthStatus,
+  LaunchAtLogin,
 } from "@/types";
 
 const router = useRouter();
@@ -56,6 +57,39 @@ function cancelUninstall() {
     clearTimeout(armTimer);
     armTimer = null;
   }
+}
+
+async function quitApp() {
+  await tauri.quitApp();
+}
+
+const os = ref("");
+const isWindows = computed(() => os.value === "windows");
+
+const launchAtLogin = ref<LaunchAtLogin | null>(null);
+const launchAtLoginSaving = ref(false);
+const launchAtLoginError = ref<string | null>(null);
+
+async function refreshLaunchAtLogin() {
+  try {
+    launchAtLogin.value = await tauri.getLaunchAtLogin();
+  } catch {
+    launchAtLogin.value = null;
+  }
+}
+
+async function toggleLaunchAtLogin() {
+  if (!launchAtLogin.value || launchAtLoginSaving.value) return;
+  launchAtLoginError.value = null;
+  launchAtLoginSaving.value = true;
+  try {
+    await tauri.setLaunchAtLogin(!launchAtLogin.value.enabled);
+  } catch (e) {
+    launchAtLoginError.value = String(e);
+  } finally {
+    launchAtLoginSaving.value = false;
+  }
+  await refreshLaunchAtLogin();
 }
 
 const exporting = ref(false);
@@ -268,6 +302,29 @@ async function saveSplitThreshold() {
   }
 }
 
+const profileSaving = ref<string | null>(null);
+const profileError = ref<string | null>(null);
+
+const selectedProfiles = computed(
+  () => app.bootstrap?.config_dirs?.filter((d) => d.selected) ?? [],
+);
+
+async function toggleProfile(path: string, enabled: boolean) {
+  profileError.value = null;
+  profileSaving.value = path;
+  try {
+    await app.setProfileEnabled(path, enabled);
+  } catch (e) {
+    const message = String(e);
+    profileError.value = message.includes("NO_CLAUDE_CLI")
+      ? "The claude command was not found, so the MCP server could not be registered for this profile."
+      : message;
+  } finally {
+    profileSaving.value = null;
+  }
+  await refreshAuthStatus();
+}
+
 const organizerDirSaving = ref(false);
 const organizerDirError = ref<string | null>(null);
 
@@ -405,6 +462,8 @@ function startEmbeddingPolling() {
 
 onMounted(async () => {
   app.loadStatus();
+  tauri.getOs().then((v) => (os.value = v));
+  refreshLaunchAtLogin();
   refreshAuthStatus();
   await refreshEmbeddingStatus();
   if (embeddingStatus.value?.is_downloading || embeddingStatus.value?.is_sweeping) {
@@ -457,7 +516,32 @@ function goHome() {
     <section class="section">
       <h2 class="section-title">General</h2>
 
-      <div class="card">
+      <div v-if="launchAtLogin?.supported" class="card">
+        <div class="row">
+          <div class="row-main">
+            <div class="label">Start when I sign in</div>
+            <p class="sub">
+              Starts in the notification area, without opening this window.
+              Claude Code gets its memories either way; this keeps the
+              dashboard one click away.
+            </p>
+            <div v-if="launchAtLoginError" class="error inline-error">
+              {{ launchAtLoginError }}
+            </div>
+          </div>
+          <button
+            class="toggle"
+            :class="{ 'is-on': launchAtLogin.enabled }"
+            :aria-pressed="launchAtLogin.enabled"
+            :disabled="launchAtLoginSaving"
+            aria-label="Start when I sign in"
+            @click="toggleLaunchAtLogin"
+          >
+            <span class="toggle-knob"></span>
+          </button>
+        </div>
+      </div>
+      <div v-else class="card">
         <div class="label">Launch at login</div>
         <p class="sub">
           To start automatically on login, open
@@ -544,6 +628,53 @@ function goHome() {
     <section class="section">
       <h2 class="section-title">Claude Code integration</h2>
 
+      <!-- Claude profiles -->
+      <div class="card">
+        <div class="row">
+          <div class="row-main">
+            <div class="label">Claude profiles</div>
+            <p class="sub">
+              Which Claude Code profiles use this app. Switching a profile on
+              installs the memory hook, MCP server and CLAUDE.md section
+              there; switching it off removes them. Your memories are shared
+              and stay where they are.
+            </p>
+            <div v-if="profileError" class="error inline-error">
+              {{ profileError }}
+            </div>
+          </div>
+        </div>
+        <div v-if="app.bootstrap?.config_dirs?.length" class="ledger">
+          <div
+            v-for="config in app.bootstrap.config_dirs"
+            :key="config.path"
+            class="ledger-row profile-row"
+          >
+            <span class="ledger-dot" :class="{ 'is-ok': config.selected }"></span>
+            <span class="ledger-label">{{ config.label }}</span>
+            <code class="ledger-path">{{ config.path }}</code>
+            <button
+              class="toggle"
+              :class="{ 'is-on': config.selected }"
+              :aria-pressed="config.selected"
+              :aria-label="`Use this app with the ${config.label} profile`"
+              :title="
+                config.selected && selectedProfiles.length === 1
+                  ? 'At least one profile has to stay in use'
+                  : ''
+              "
+              :disabled="
+                profileSaving !== null ||
+                (config.selected && selectedProfiles.length === 1)
+              "
+              @click="toggleProfile(config.path, !config.selected)"
+            >
+              <span class="toggle-knob"></span>
+            </button>
+          </div>
+        </div>
+      </div>
+
       <!-- MCP Server -->
       <div class="card">
         <div class="row">
@@ -552,11 +683,11 @@ function goHome() {
             <div class="sub">
               <span v-if="app.mcpStatus?.registered" class="status-line ok">
                 <span class="status-dot"></span>
-                Registered in all configs
+                Registered in every profile in use
               </span>
               <span v-else class="status-line warn">
                 <span class="status-dot"></span>
-                Not registered in all configs
+                Not registered in every profile in use
               </span>
             </div>
           </div>
@@ -717,11 +848,11 @@ function goHome() {
             <div class="label">CLAUDE.md bootstrap</div>
             <div class="sub">
               <span
-                v-if="app.bootstrap?.config_dirs?.every((d) => d.managed_section_present)"
+                v-if="selectedProfiles.length && selectedProfiles.every((d) => d.managed_section_present)"
                 class="status-line ok"
               >
                 <span class="status-dot"></span>
-                Installed in all configs
+                Installed in every profile in use
               </span>
               <span
                 v-else-if="app.bootstrap?.managed_section_present"
@@ -737,9 +868,9 @@ function goHome() {
             </div>
           </div>
         </div>
-        <div v-if="app.bootstrap?.config_dirs?.length" class="ledger">
+        <div v-if="selectedProfiles.length" class="ledger">
           <div
-            v-for="config in app.bootstrap.config_dirs"
+            v-for="config in selectedProfiles"
             :key="config.path"
             class="ledger-row"
           >
@@ -1073,11 +1204,22 @@ function goHome() {
         <div v-if="!uninstallReport" class="row">
           <div class="row-main">
             <div class="label">Uninstall cleanly</div>
-            <p class="sub">
-              macOS doesn't run code when you drag the app to Trash, so
+            <p v-if="isWindows" class="sub">
+              Takes the app out of Claude Code (CLAUDE.md section,
+              settings.json hook, MCP registration), stops it starting when
+              you sign in, and deletes
+              <code class="inline-code">~/.claude-memory-manager/</code>.
+              Open Claude Code sessions lose their memory tools. Removing the
+              app in Windows Settings on its own also takes it out of Claude
+              Code, but keeps your memories; click this first to remove them
+              too.
+              <strong class="danger-strong">All memories will be deleted.</strong>
+            </p>
+            <p v-else class="sub">
+              Dragging the app to the Trash runs none of our cleanup code, so
               bootstrap artifacts (CLAUDE.md section, settings.json hook, MCP
               registration, <code class="inline-code">~/.claude-memory-manager/</code>)
-              would be left behind. Click this before moving the app to Trash.
+              would be left behind. Click this before removing the app.
               <strong class="danger-strong">All memories will be deleted.</strong>
             </p>
           </div>
@@ -1125,12 +1267,20 @@ function goHome() {
             </span>
           </div>
           <p class="sub">
-            You can now quit this app and drag
-            <code class="inline-code">Claude Memory Manager.app</code> to the Trash.
+            <template v-if="isWindows">
+              Quit this app, then remove it in Windows Settings → Apps →
+              Installed apps.
+            </template>
+            <template v-else>
+              You can now quit this app and drag
+              <code class="inline-code">Claude Memory Manager.app</code> to the
+              Trash.
+            </template>
             {{ uninstallReport.data_dir_removed
-              ? "Data directory removed."
-              : `Data directory still at ${uninstallReport.data_dir_path}.` }}
+              ? "Your memories have been deleted."
+              : `Your memories are still at ${uninstallReport.data_dir_path}.` }}
           </p>
+          <button class="ghost-btn sm quit-btn" @click="quitApp">Quit now</button>
           <ul class="uninstall-steps">
             <li
               v-for="(step, i) in uninstallReport.steps"
@@ -1164,6 +1314,11 @@ function goHome() {
   max-width: 42rem;
   margin: 0 auto;
   padding: 1.5rem 1.5rem 3rem;
+}
+
+.quit-btn {
+  align-self: flex-start;
+  margin: 0.25rem 0 0.75rem;
 }
 
 /* Header */
@@ -1379,6 +1534,8 @@ function goHome() {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+.profile-row { padding: 0.4375rem 0; }
+.profile-row .toggle:disabled { opacity: 0.5; cursor: not-allowed; }
 .ledger-status.is-ok { color: var(--color-health-ok); }
 .ledger-status.is-warn { color: var(--color-health-warning); }
 

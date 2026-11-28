@@ -204,6 +204,92 @@ mod tests {
         assert!((weight - 0.7).abs() < f64::EPSILON);
     }
 
+    /// Checks that a real store (e.g. one exported from another machine) opens
+    /// on this platform: row count, FTS5 search, and sqlite-vec KNN search.
+    ///
+    /// Works on a temp copy, so the file it is pointed at is never written to
+    /// (opening a WAL database creates `-wal`/`-shm` files beside it).
+    ///
+    ///   CMM_VERIFY_DB=/path/to/memories.db [CMM_VERIFY_COUNT=3788] \
+    ///     cargo test --lib store::smoke_test::tests::existing_store -- --ignored --nocapture
+    #[test]
+    #[ignore = "needs CMM_VERIFY_DB pointing at a memories.db"]
+    fn existing_store_opens_with_fts_and_vector_search() {
+        let source = std::path::PathBuf::from(
+            std::env::var("CMM_VERIFY_DB").expect("set CMM_VERIFY_DB to a memories.db path"),
+        );
+        let dir = std::env::temp_dir().join(format!("cmm-verify-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for suffix in ["", "-wal", "-shm"] {
+            let mut name = source.file_name().unwrap().to_os_string();
+            name.push(suffix);
+            let from = source.with_file_name(&name);
+            if from.exists() {
+                std::fs::copy(&from, dir.join("memories.db".to_string() + suffix)).unwrap();
+            }
+        }
+
+        // Same registration `store::init` performs for every connection.
+        unsafe {
+            rusqlite::ffi::sqlite3_auto_extension(Some(std::mem::transmute(
+                sqlite_vec::sqlite3_vec_init as *const (),
+            )));
+        }
+        let conn = Connection::open(dir.join("memories.db")).unwrap();
+
+        let vec_version: String = conn.query_row("SELECT vec_version()", [], |r| r.get(0)).unwrap();
+        println!("sqlite-vec {}", vec_version);
+
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM memories", [], |r| r.get(0))
+            .unwrap();
+        println!("memories: {}", count);
+        if let Ok(expected) = std::env::var("CMM_VERIFY_COUNT") {
+            assert_eq!(count, expected.parse::<i64>().unwrap());
+        }
+        assert!(count > 0);
+
+        // Full-text search through the same code path the hook and MCP use.
+        let query = std::env::var("CMM_VERIFY_QUERY").unwrap_or_else(|_| "deploy".to_string());
+        let hits = crate::store::memories::search_with_conn(&conn, &query, Some(5)).unwrap();
+        println!("fts '{}': {} hits", query, hits.len());
+        assert!(!hits.is_empty(), "FTS5 search returned nothing for '{}'", query);
+
+        // Vector search: use a stored embedding as the query, so no model is
+        // needed. Its own row must come back first, at distance ~0.
+        let indexed: i64 = conn
+            .query_row("SELECT COUNT(*) FROM vec_memories", [], |r| r.get(0))
+            .unwrap();
+        println!("embeddings: {}", indexed);
+        if indexed > 0 {
+            let (probe_id, probe): (String, Vec<u8>) = conn
+                .query_row("SELECT memory_id, embedding FROM vec_memories LIMIT 1", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .unwrap();
+            assert_eq!(probe.len(), 768 * 4, "embedding is not 768 little-endian f32s");
+
+            let mut stmt = conn
+                .prepare(
+                    "SELECT memory_id, distance FROM vec_memories
+                     WHERE embedding MATCH ?1 ORDER BY distance LIMIT 5",
+                )
+                .unwrap();
+            let nearest: Vec<(String, f64)> = stmt
+                .query_map(rusqlite::params![probe], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect();
+            println!("knn: {} neighbours, nearest distance {:.6}", nearest.len(), nearest[0].1);
+            assert_eq!(nearest.len(), (indexed.min(5)) as usize);
+            assert_eq!(nearest[0].0, probe_id);
+            assert!(nearest[0].1 < 1e-3);
+        }
+
+        drop(conn);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn edge_cascade_on_memory_delete() {
         let conn = Connection::open_in_memory().unwrap();

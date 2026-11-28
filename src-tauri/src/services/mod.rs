@@ -1,3 +1,4 @@
+pub mod autostart;
 pub mod bootstrap;
 pub mod claude_api;
 pub mod dedup;
@@ -11,7 +12,9 @@ pub mod maintenance;
 pub mod mcp_server;
 pub mod organizer;
 pub mod perf;
+pub mod platform;
 pub mod portable;
+pub mod profiles;
 pub mod project;
 pub mod ranking;
 pub mod scanner;
