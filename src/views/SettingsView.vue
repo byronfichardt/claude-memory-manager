@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, markRaw, onMounted, onUnmounted, watch } from "vue";
+import { ref, computed, markRaw, onMounted, onUnmounted, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useAppStore } from "@/stores/app";
 import { useTauri } from "@/composables/useTauri";
@@ -266,6 +266,29 @@ async function saveSplitThreshold() {
   } finally {
     splitThresholdSaving.value = false;
   }
+}
+
+const profileSaving = ref<string | null>(null);
+const profileError = ref<string | null>(null);
+
+const selectedProfiles = computed(
+  () => app.bootstrap?.config_dirs?.filter((d) => d.selected) ?? [],
+);
+
+async function toggleProfile(path: string, enabled: boolean) {
+  profileError.value = null;
+  profileSaving.value = path;
+  try {
+    await app.setProfileEnabled(path, enabled);
+  } catch (e) {
+    const message = String(e);
+    profileError.value = message.includes("NO_CLAUDE_CLI")
+      ? "The claude command was not found, so the MCP server could not be registered for this profile."
+      : message;
+  } finally {
+    profileSaving.value = null;
+  }
+  await refreshAuthStatus();
 }
 
 const organizerDirSaving = ref(false);
@@ -544,6 +567,53 @@ function goHome() {
     <section class="section">
       <h2 class="section-title">Claude Code integration</h2>
 
+      <!-- Claude profiles -->
+      <div class="card">
+        <div class="row">
+          <div class="row-main">
+            <div class="label">Claude profiles</div>
+            <p class="sub">
+              Which Claude Code profiles use this app. Switching a profile on
+              installs the memory hook, MCP server and CLAUDE.md section
+              there; switching it off removes them. Your memories are shared
+              and stay where they are.
+            </p>
+            <div v-if="profileError" class="error inline-error">
+              {{ profileError }}
+            </div>
+          </div>
+        </div>
+        <div v-if="app.bootstrap?.config_dirs?.length" class="ledger">
+          <div
+            v-for="config in app.bootstrap.config_dirs"
+            :key="config.path"
+            class="ledger-row profile-row"
+          >
+            <span class="ledger-dot" :class="{ 'is-ok': config.selected }"></span>
+            <span class="ledger-label">{{ config.label }}</span>
+            <code class="ledger-path">{{ config.path }}</code>
+            <button
+              class="toggle"
+              :class="{ 'is-on': config.selected }"
+              :aria-pressed="config.selected"
+              :aria-label="`Use this app with the ${config.label} profile`"
+              :title="
+                config.selected && selectedProfiles.length === 1
+                  ? 'At least one profile has to stay in use'
+                  : ''
+              "
+              :disabled="
+                profileSaving !== null ||
+                (config.selected && selectedProfiles.length === 1)
+              "
+              @click="toggleProfile(config.path, !config.selected)"
+            >
+              <span class="toggle-knob"></span>
+            </button>
+          </div>
+        </div>
+      </div>
+
       <!-- MCP Server -->
       <div class="card">
         <div class="row">
@@ -552,11 +622,11 @@ function goHome() {
             <div class="sub">
               <span v-if="app.mcpStatus?.registered" class="status-line ok">
                 <span class="status-dot"></span>
-                Registered in all configs
+                Registered in every profile in use
               </span>
               <span v-else class="status-line warn">
                 <span class="status-dot"></span>
-                Not registered in all configs
+                Not registered in every profile in use
               </span>
             </div>
           </div>
@@ -717,11 +787,11 @@ function goHome() {
             <div class="label">CLAUDE.md bootstrap</div>
             <div class="sub">
               <span
-                v-if="app.bootstrap?.config_dirs?.every((d) => d.managed_section_present)"
+                v-if="selectedProfiles.length && selectedProfiles.every((d) => d.managed_section_present)"
                 class="status-line ok"
               >
                 <span class="status-dot"></span>
-                Installed in all configs
+                Installed in every profile in use
               </span>
               <span
                 v-else-if="app.bootstrap?.managed_section_present"
@@ -737,9 +807,9 @@ function goHome() {
             </div>
           </div>
         </div>
-        <div v-if="app.bootstrap?.config_dirs?.length" class="ledger">
+        <div v-if="selectedProfiles.length" class="ledger">
           <div
-            v-for="config in app.bootstrap.config_dirs"
+            v-for="config in selectedProfiles"
             :key="config.path"
             class="ledger-row"
           >
@@ -1381,6 +1451,8 @@ function goHome() {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+.profile-row { padding: 0.4375rem 0; }
+.profile-row .toggle:disabled { opacity: 0.5; cursor: not-allowed; }
 .ledger-status.is-ok { color: var(--color-health-ok); }
 .ledger-status.is-warn { color: var(--color-health-warning); }
 

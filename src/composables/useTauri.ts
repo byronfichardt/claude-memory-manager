@@ -88,6 +88,10 @@ export function useTauri() {
     installHook: () => invoke<ConfigDirHookStatus[]>("install_hook"),
     uninstallHook: () => invoke<ConfigDirHookStatus[]>("uninstall_hook"),
 
+    // Claude profiles
+    setClaudeProfileEnabled: (path: string, enabled: boolean) =>
+      invoke<void>("set_claude_profile_enabled", { path, enabled }),
+
     // Organizer
     runOrganizePass: (force?: boolean) => invoke<OrganizerReport>("run_organize_pass", { force: force ?? false }),
     undoLastOrganize: () => invoke<string>("undo_last_organize"),

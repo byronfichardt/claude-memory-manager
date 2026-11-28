@@ -52,6 +52,10 @@ export interface ConfigDirStatus {
   claude_md_present: boolean;
   managed_section_present: boolean;
   permissions_granted: boolean;
+  /** The stock ~/.claude profile. */
+  is_default: boolean;
+  /** The app is in use with this profile. */
+  selected: boolean;
 }
 
 export interface BootstrapStatus {

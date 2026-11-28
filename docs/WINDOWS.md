@@ -95,6 +95,26 @@ the user profile folder.
   written into the store by hand should use that form. Unix-style paths from a
   store that came from another machine are left exactly as they are.
 
+## Claude profiles (macOS and Windows)
+
+A profile is one Claude Code config directory: the default `~/.claude`, or a
+`~/.claude-*` directory used through `CLAUDE_CONFIG_DIR`. Settings → Claude Code
+integration → **Claude profiles** lists every profile on the machine with a
+switch.
+
+- A fresh install is in use with the default profile only.
+- Switching a profile on installs the hook, MCP server, permission and CLAUDE.md
+  section there and imports its memory files. Switching it off removes them.
+  The memory store is shared and is never touched by the switch.
+- An existing install keeps every profile it was already installed in.
+- At least one profile stays on; "Uninstall cleanly" removes the app from all.
+- The default profile's MCP server is registered without `CLAUDE_CONFIG_DIR`,
+  so it lands in `~/.claude.json`, which is what a plain `claude` session reads.
+  A named profile is registered with `CLAUDE_CONFIG_DIR` pointing at it, which
+  puts it in that directory's own `.claude.json`. If the default profile is also
+  used through `CLAUDE_CONFIG_DIR=~/.claude` (there is a `~/.claude/.claude.json`),
+  both files are kept in step.
+
 ## Trying the modes by hand
 
 The release executable is a GUI program, so a console shows its output only
@@ -121,19 +141,6 @@ $env:CMM_VERIFY_DB = "D:\path\to\memories.db"; cargo test --manifest-path src-ta
   `darwin-aarch64` and `scripts/generate-latest-json.sh` only knows the macOS
   bundle, so Settings → Updates has no Windows build to offer until a signed
   NSIS installer and a `windows-x86_64` entry are published.
-- **MCP registration for the default profile.** The app registers the MCP server
-  with `CLAUDE_CONFIG_DIR` set to each config directory, which makes Claude Code
-  write `%USERPROFILE%\.claude\.claude.json`. A Claude Code session started
-  without `CLAUDE_CONFIG_DIR` reads `%USERPROFILE%\.claude.json` instead and does
-  not see the server, while Settings shows it as registered. Until that is
-  changed, register it by hand for the default profile:
-
-  ```powershell
-  claude mcp add claude-memory-manager --scope user -- "$env:LOCALAPPDATA\Claude Memory Manager\claude-memory-manager.exe" --mcp-server
-  ```
-
-  (Nothing about this is specific to Windows; it should affect any machine
-  where Claude Code is launched without `CLAUDE_CONFIG_DIR`.)
 - **"Uninstall cleanly" leaves the database files.** Windows will not delete
   open files, so the last step fails while the app (or any Claude Code session
   running the MCP server) has `memories.db` open. Everything else is removed;

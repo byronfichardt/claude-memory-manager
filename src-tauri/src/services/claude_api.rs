@@ -11,6 +11,7 @@ use tokio::process::Command;
 
 use crate::services::bootstrap::list_claude_config_dirs;
 use crate::services::platform::NoConsoleWindow;
+use crate::services::profiles;
 use crate::store::settings;
 
 fn resolve_claude_binary() -> String {
@@ -26,7 +27,8 @@ pub const SETTING_ORGANIZER_CONFIG_DIR: &str = "organizer_config_dir";
 /// The store ingests memories from every detected profile, but each `claude -p`
 /// call bills exactly one account. Precedence: the user's explicit choice in
 /// Settings, then the `CLAUDE_CONFIG_DIR` this process was launched with, then
-/// the stock `~/.claude`, then whichever profile was detected first.
+/// the profiles the app is in use with (the stock `~/.claude` first), then
+/// whichever profile was detected first.
 pub fn resolve_config_dir() -> Option<PathBuf> {
     let configured = settings::get(SETTING_ORGANIZER_CONFIG_DIR, "").unwrap_or_default();
     if !configured.is_empty() {
@@ -41,6 +43,12 @@ pub fn resolve_config_dir() -> Option<PathBuf> {
         if !env_dir.is_empty() && path.is_dir() {
             return Some(path);
         }
+    }
+
+    // Prefer a profile the app is actually in use with, the default one first.
+    let selected = profiles::selected();
+    if let Some(profile) = selected.iter().find(|p| p.is_default).or_else(|| selected.first()) {
+        return Some(profile.dir.clone());
     }
 
     let detected = list_claude_config_dirs();

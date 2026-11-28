@@ -261,6 +261,18 @@ export const useAppStore = defineStore("app", () => {
     }
   }
 
+  /** Start or stop using the app with one Claude profile. */
+  async function setProfileEnabled(path: string, enabled: boolean) {
+    try {
+      await tauri.setClaudeProfileEnabled(path, enabled);
+    } finally {
+      // Refresh even on failure: the selection is saved before the install
+      // runs, so the lists must show what actually happened.
+      await loadStatus();
+      await loadOrganizerConfigDir();
+    }
+  }
+
   async function loadOrganizerConfigDir() {
     try {
       organizerConfigDir.value = await tauri.getOrganizerConfigDir();
@@ -436,6 +448,7 @@ export const useAppStore = defineStore("app", () => {
     setSplitThresholdValue,
     loadOrganizerConfigDir,
     setOrganizerConfigDirPath,
+    setProfileEnabled,
     enableHook,
     disableHook,
     initialize,

@@ -1,12 +1,10 @@
 use serde::Serialize;
-use std::process::Command;
 
 use crate::services::installer::{
-    self, ConfigDirRegistration, SetupResult, UninstallReport, MCP_SERVER_NAME,
-    SETTING_CUSTOM_DB_DIR, SETTING_HOOK_ENABLED,
+    self, ConfigDirRegistration, SetupResult, UninstallReport, SETTING_CUSTOM_DB_DIR,
+    SETTING_HOOK_ENABLED,
 };
-use crate::services::platform::NoConsoleWindow;
-use crate::services::{bootstrap, claude_api, dreamer, embeddings, organizer, portable};
+use crate::services::{bootstrap, claude_api, dreamer, embeddings, organizer, portable, profiles};
 use crate::store::{dreams, edges, history, memories, repo_edges, settings, snapshots, topics};
 
 /// Run a blocking closure on tauri's blocking thread pool. Use for any
@@ -178,7 +176,7 @@ pub struct McpStatus {
     pub per_config: Vec<ConfigDirMcpStatus>,
 }
 
-/// Register the MCP server in every detected Claude config directory.
+/// Register the MCP server in every Claude profile in use.
 #[tauri::command]
 pub fn register_mcp_server() -> Result<Vec<ConfigDirRegistration>, String> {
     if bootstrap::list_claude_config_dirs().is_empty() {
@@ -199,23 +197,9 @@ pub fn unregister_mcp_server() -> Result<Vec<ConfigDirRegistration>, String> {
         .into_iter()
         .map(|(label, dir)| {
             let path_str = dir.to_string_lossy().to_string();
-            let result = Command::new(bootstrap::claude_binary_path())
-                .env("CLAUDE_CONFIG_DIR", &dir)
-                .args(["mcp", "remove", MCP_SERVER_NAME, "--scope", "user"])
-                .no_console_window()
-                .output();
-
-            let (success, error) = match result {
-                Ok(output) if output.status.success() => (true, None),
-                Ok(output) => {
-                    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-                    if stderr.contains("not found") || stderr.contains("No MCP server") {
-                        (true, None)
-                    } else {
-                        (false, Some(stderr.trim().to_string()))
-                    }
-                }
-                Err(e) => (false, Some(e.to_string())),
+            let (success, error) = match installer::unregister_mcp_in_dir(&dir) {
+                Ok(()) => (true, None),
+                Err(e) => (false, Some(e)),
             };
 
             // Also remove permissions entry (best-effort)
@@ -308,7 +292,18 @@ pub struct OrganizerConfigDir {
 #[tauri::command]
 pub async fn get_organizer_config_dir() -> Result<OrganizerConfigDir, String> {
     blocking(|| {
+        // A saved path that is no longer a profile on this machine (a store
+        // moved from another computer, a deleted profile) is ignored by the
+        // organizer, so report it as "Auto" rather than as an unknown choice.
         let configured = settings::get(claude_api::SETTING_ORGANIZER_CONFIG_DIR, "")?;
+        let configured = if bootstrap::list_claude_config_dirs()
+            .iter()
+            .any(|(_, dir)| dir.to_string_lossy() == configured)
+        {
+            configured
+        } else {
+            String::new()
+        };
         let effective = claude_api::resolve_config_dir()
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_default();
@@ -371,13 +366,12 @@ pub struct ConfigDirHookStatus {
 pub async fn get_hook_status() -> Result<HookStatus, String> {
     blocking(|| {
         let enabled = settings::get_bool(SETTING_HOOK_ENABLED, true)?;
-        let dirs = bootstrap::list_claude_config_dirs();
-        let per_config = dirs
+        let per_config = profiles::selected()
             .into_iter()
-            .map(|(label, dir)| ConfigDirHookStatus {
-                label,
-                path: dir.to_string_lossy().to_string(),
-                installed: bootstrap::is_hook_installed_in(&dir),
+            .map(|profile| ConfigDirHookStatus {
+                installed: bootstrap::is_hook_installed_in(&profile.dir),
+                label: profile.label,
+                path: profile.dir.to_string_lossy().to_string(),
             })
             .collect();
         Ok(HookStatus {
@@ -397,9 +391,9 @@ pub fn install_hook() -> Result<Vec<ConfigDirHookStatus>, String> {
 
     settings::set_bool(SETTING_HOOK_ENABLED, true)?;
 
-    let dirs = bootstrap::list_claude_config_dirs();
-    let results = dirs
+    let results = profiles::selected()
         .into_iter()
+        .map(|profile| (profile.label, profile.dir))
         .map(|(label, dir)| {
             let path_str = dir.to_string_lossy().to_string();
             let installed = bootstrap::ensure_memory_hook_in(&dir, &binary).is_ok()
@@ -417,20 +411,41 @@ pub fn install_hook() -> Result<Vec<ConfigDirHookStatus>, String> {
 #[tauri::command]
 pub fn uninstall_hook() -> Result<Vec<ConfigDirHookStatus>, String> {
     settings::set_bool(SETTING_HOOK_ENABLED, false)?;
-    let dirs = bootstrap::list_claude_config_dirs();
-    let results = dirs
+    // Turning the hook off clears it from every profile on the machine, not
+    // just the ones in use, so none is left running in a deselected profile.
+    let selected = profiles::selected();
+    let results = bootstrap::list_claude_config_dirs()
         .into_iter()
-        .map(|(label, dir)| {
-            let path_str = dir.to_string_lossy().to_string();
+        .filter_map(|(label, dir)| {
             let _ = bootstrap::remove_memory_hook_in(&dir);
-            ConfigDirHookStatus {
+            selected.iter().any(|p| p.dir == dir).then(|| ConfigDirHookStatus {
                 label,
-                path: path_str,
+                path: dir.to_string_lossy().to_string(),
                 installed: bootstrap::is_hook_installed_in(&dir),
-            }
+            })
         })
         .collect();
     Ok(results)
+}
+
+/// Start or stop using the app with one Claude profile. Turning a profile on
+/// installs the CLAUDE.md section, MCP server, permission and hook there and
+/// imports its memory files; turning it off removes them again. The memory
+/// store is shared and is not touched.
+#[tauri::command]
+pub async fn set_claude_profile_enabled(path: String, enabled: bool) -> Result<(), String> {
+    blocking(move || {
+        let dir = std::path::PathBuf::from(&path);
+        profiles::set_selected(&dir, enabled)?;
+        if enabled {
+            installer::connect_profile(&dir)?;
+            let _ = crate::services::ingestion::ingest_existing_files();
+            Ok(())
+        } else {
+            installer::disconnect_profile(&dir)
+        }
+    })
+    .await
 }
 
 #[derive(Serialize)]
@@ -506,18 +521,17 @@ fn get_mcp_server_status_sync() -> Result<McpStatus, String> {
         .to_string_lossy()
         .to_string();
 
-    let dirs = bootstrap::list_claude_config_dirs();
     let mut per_config = Vec::new();
 
-    for (label, dir) in &dirs {
+    for profile in profiles::selected() {
         // Read the .claude.json config file directly instead of invoking
         // `claude mcp list`, which does network health checks on every
         // registered MCP server (slow).
-        let registered = is_server_registered_in_dir(dir);
+        let registered = installer::is_mcp_registered_in(&profile.dir);
 
         per_config.push(ConfigDirMcpStatus {
-            label: label.clone(),
-            path: dir.to_string_lossy().to_string(),
+            label: profile.label,
+            path: profile.dir.to_string_lossy().to_string(),
             registered,
         });
     }
@@ -529,25 +543,6 @@ fn get_mcp_server_status_sync() -> Result<McpStatus, String> {
         binary_path: binary,
         per_config,
     })
-}
-
-/// Check registration by reading the config file directly (fast, no subprocess).
-fn is_server_registered_in_dir(config_dir: &std::path::Path) -> bool {
-    let config_path = config_dir.join(".claude.json");
-    let content = match std::fs::read_to_string(&config_path) {
-        Ok(s) => s,
-        Err(_) => return false,
-    };
-
-    let json: serde_json::Value = match serde_json::from_str(&content) {
-        Ok(v) => v,
-        Err(_) => return false,
-    };
-
-    json.get("mcpServers")
-        .and_then(|v| v.as_object())
-        .map(|servers| servers.contains_key(MCP_SERVER_NAME))
-        .unwrap_or(false)
 }
 
 #[tauri::command]

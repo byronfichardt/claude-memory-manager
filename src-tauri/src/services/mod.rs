@@ -13,6 +13,7 @@ pub mod organizer;
 pub mod perf;
 pub mod platform;
 pub mod portable;
+pub mod profiles;
 pub mod project;
 pub mod ranking;
 pub mod scanner;

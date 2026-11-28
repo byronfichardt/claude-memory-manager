@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 use crate::services::platform::{self, NoConsoleWindow};
+use crate::services::profiles;
 
 const BEGIN_MARKER: &str = "<!-- claude-memory-manager:start -->";
 const END_MARKER: &str = "<!-- claude-memory-manager:end -->";
@@ -47,6 +48,10 @@ pub struct ConfigDirStatus {
     pub claude_md_present: bool,
     pub managed_section_present: bool,
     pub permissions_granted: bool,
+    /// The stock `~/.claude` profile.
+    pub is_default: bool,
+    /// The app is connected to this profile (see `services::profiles`).
+    pub selected: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -209,16 +214,21 @@ fn atomic_write(path: &Path, contents: &[u8]) -> std::io::Result<()> {
 pub const ERR_NO_CLAUDE_INSTALL: &str = "NO_CLAUDE_INSTALL";
 pub const ERR_NO_CLAUDE_CLI: &str = "NO_CLAUDE_CLI";
 
-/// Call ensure_claude_md_in() for every detected config dir.
+/// Call ensure_claude_md_in() for every selected profile.
 pub fn ensure_claude_md_all() -> Result<(), String> {
-    let dirs = list_claude_config_dirs();
-    if dirs.is_empty() {
+    if list_claude_config_dirs().is_empty() {
         return Err(ERR_NO_CLAUDE_INSTALL.to_string());
     }
-    for (_, dir) in dirs {
-        ensure_claude_md_in(&dir)?;
+    for profile in profiles::selected() {
+        ensure_claude_md_in(&profile.dir)?;
     }
     Ok(())
+}
+
+/// Whether a config dir's CLAUDE.md carries our managed section.
+pub fn has_managed_section_in(config_dir: &Path) -> bool {
+    let content = std::fs::read_to_string(config_dir.join("CLAUDE.md")).unwrap_or_default();
+    content.contains(BEGIN_MARKER) && content.contains(END_MARKER)
 }
 
 #[allow(dead_code)]
@@ -540,8 +550,10 @@ pub fn get_status() -> Result<BootstrapStatus, String> {
     let mut any_managed = false;
     let mut first_path = String::new();
     let mut first_exists = false;
+    let selected = profiles::selected();
 
     for (label, dir) in &dirs {
+        let is_selected = selected.iter().any(|p| &p.dir == dir);
         let claude_md_path = dir.join("CLAUDE.md");
         let content = std::fs::read_to_string(&claude_md_path).unwrap_or_default();
         let claude_md_present = !content.is_empty();
@@ -552,12 +564,16 @@ pub fn get_status() -> Result<BootstrapStatus, String> {
         let settings_content = std::fs::read_to_string(&settings_path).unwrap_or_default();
         let permissions_granted = settings_content.contains("mcp__claude-memory-manager");
 
-        if managed {
-            any_managed = true;
-        }
-        if first_path.is_empty() {
-            first_path = claude_md_path.to_string_lossy().to_string();
-            first_exists = claude_md_present;
+        // The summary fields describe the profiles in use, not every profile
+        // on the machine.
+        if is_selected {
+            if managed {
+                any_managed = true;
+            }
+            if first_path.is_empty() {
+                first_path = claude_md_path.to_string_lossy().to_string();
+                first_exists = claude_md_present;
+            }
         }
 
         config_dirs.push(ConfigDirStatus {
@@ -566,6 +582,8 @@ pub fn get_status() -> Result<BootstrapStatus, String> {
             claude_md_present,
             managed_section_present: managed,
             permissions_granted,
+            is_default: profiles::is_default_dir(dir),
+            selected: is_selected,
         });
     }
 

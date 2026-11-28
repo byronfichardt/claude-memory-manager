@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::services::{bootstrap, scanner};
+use crate::services::{profiles, scanner};
 use crate::store::memories::{self, NewMemory};
 use crate::store::snapshots;
 
@@ -12,8 +12,8 @@ pub struct IngestionReport {
     pub errors: Vec<String>,
 }
 
-/// Scans every discovered Claude Code config dir's `projects/*/memory/`
-/// subdirectories and imports all memory files into the SQLite store.
+/// Scans the `projects/*/memory/` subdirectories of every Claude profile the
+/// app is in use with and imports all memory files into the SQLite store.
 /// Idempotent: content-hash dedup prevents double-imports.
 pub fn ingest_existing_files() -> Result<IngestionReport, String> {
     let mut report = IngestionReport {
@@ -84,7 +84,8 @@ pub fn ingest_existing_files() -> Result<IngestionReport, String> {
 fn discover_memory_dirs() -> Vec<(String, PathBuf)> {
     let mut out = Vec::new();
 
-    for (label, base) in bootstrap::list_claude_config_dirs() {
+    for profile in profiles::selected() {
+        let (label, base) = (profile.label, profile.dir);
         let projects_dir = base.join("projects");
         if !projects_dir.exists() {
             continue;

@@ -58,6 +58,7 @@ pub fn run() {
             commands::autopilot::get_hook_status,
             commands::autopilot::install_hook,
             commands::autopilot::uninstall_hook,
+            commands::autopilot::set_claude_profile_enabled,
             commands::autopilot::get_related_memories,
             commands::autopilot::store_memory_count,
             commands::autopilot::uninstall_everything,
@@ -174,6 +175,7 @@ pub fn run() {
             std::thread::spawn(|| {
                 services::installer::maybe_auto_bootstrap();
                 services::installer::upgrade_installed_hooks();
+                services::installer::upgrade_default_profile_registration();
             });
 
             // Start background model download + sweep if semantic search was
