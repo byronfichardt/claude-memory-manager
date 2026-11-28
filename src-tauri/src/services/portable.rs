@@ -482,7 +482,7 @@ mod tests {
         for (id, title, content, topic) in [
             ("m1", "Docker deploy", "we use docker compose for staging", Some("deploy")),
             ("m2", "Kamal prod", "kamal for production deploys", Some("deploy")),
-            ("m3", "Terse output", "byron prefers short answers", None),
+            ("m3", "Terse output", "the user prefers short answers", None),
         ] {
             conn.execute(
                 r#"INSERT INTO memories (id, title, description, content, content_hash, topic, created_at, updated_at)

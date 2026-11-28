@@ -459,11 +459,11 @@ onMounted(load);
         <div class="modal-body">
           <div class="form-row">
             <label class="form-label">Source Repo</label>
-            <input v-model="addForm.source_repo" class="form-input" placeholder="e.g. shopify-sanity-connector" />
+            <input v-model="addForm.source_repo" class="form-input" placeholder="e.g. storefront-connector" />
           </div>
           <div class="form-row">
             <label class="form-label">Target Repo</label>
-            <input v-model="addForm.target_repo" class="form-input" placeholder="e.g. loyalty-service" />
+            <input v-model="addForm.target_repo" class="form-input" placeholder="e.g. billing-service" />
           </div>
           <div class="form-row">
             <label class="form-label">Relationship Type</label>
@@ -473,11 +473,11 @@ onMounted(load);
           </div>
           <div class="form-row">
             <label class="form-label">Evidence <span class="form-optional">(optional)</span></label>
-            <input v-model="addForm.evidence" class="form-input" placeholder="e.g. config/services.php — LOYALTY_SERVICE_URL" />
+            <input v-model="addForm.evidence" class="form-input" placeholder="e.g. config/services.php — BILLING_SERVICE_URL" />
           </div>
           <div class="form-row">
             <label class="form-label">Namespace</label>
-            <input v-model="addForm.namespace" class="form-input" placeholder="e.g. hobbii, personal, default" list="ns-datalist" />
+            <input v-model="addForm.namespace" class="form-input" placeholder="e.g. work, personal, default" list="ns-datalist" />
             <datalist id="ns-datalist">
               <option v-for="ns in (graph?.namespaces ?? [])" :key="ns" :value="ns" />
             </datalist>
@@ -515,7 +515,7 @@ onMounted(load);
 
           <div class="scan-ns-row">
             <label class="form-label">Namespace for imported relationships</label>
-            <input v-model="scanNamespace" class="form-input form-input-inline" placeholder="e.g. hobbii" list="ns-datalist-scan" />
+            <input v-model="scanNamespace" class="form-input form-input-inline" placeholder="e.g. work" list="ns-datalist-scan" />
             <datalist id="ns-datalist-scan">
               <option v-for="ns in (graph?.namespaces ?? [])" :key="ns" :value="ns" />
             </datalist>

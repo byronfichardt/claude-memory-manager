@@ -231,7 +231,7 @@ fn handle_tools_list() -> Value {
                         },
                         "project": {
                             "type": "string",
-                            "description": "Optional scope override. \"global\" forces a global memory. An absolute git-root path scopes it to that project (e.g. /Users/byron/projects/personal/hearth). If omitted: type=user is always global; type=feedback/reference default global; type=project defaults to the project detected by the UserPromptSubmit hook (transcript-inferred), falling back to the server's startup cwd."
+                            "description": "Optional scope override. \"global\" forces a global memory. An absolute git-root path scopes it to that project (e.g. /Users/alex/projects/personal/numbat). If omitted: type=user is always global; type=feedback/reference default global; type=project defaults to the project detected by the UserPromptSubmit hook (transcript-inferred), falling back to the server's startup cwd."
                         },
                         "expires_in_days": {
                             "type": "integer",
@@ -320,11 +320,11 @@ fn handle_tools_list() -> Value {
                         },
                         "evidence": {
                             "type": "string",
-                            "description": "Brief human-readable description of where you saw this dependency, e.g. 'SanityService.php makes HTTP calls to SANITY_CMS_URL env var'."
+                            "description": "Brief human-readable description of where you saw this dependency, e.g. 'CmsClient.php makes HTTP calls to CMS_URL env var'."
                         },
                         "namespace": {
                             "type": "string",
-                            "description": "Optional namespace/workspace for this relationship (e.g. 'hobbii', 'personal'). Defaults to 'default' if omitted."
+                            "description": "Optional namespace/workspace for this relationship (e.g. 'work', 'personal'). Defaults to 'default' if omitted."
                         }
                     },
                     "required": ["source_repo", "target_repo", "relationship_type", "evidence"]
@@ -342,7 +342,7 @@ fn handle_tools_list() -> Value {
                         },
                         "namespace": {
                             "type": "string",
-                            "description": "Optional: filter to edges belonging to this namespace (e.g. 'hobbii', 'personal')."
+                            "description": "Optional: filter to edges belonging to this namespace (e.g. 'work', 'personal')."
                         }
                     }
                 }

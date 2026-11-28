@@ -484,7 +484,6 @@ fn apply_migration_v7(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(
         r#"
         ALTER TABLE repo_edges ADD COLUMN namespace TEXT NOT NULL DEFAULT 'default';
-        UPDATE repo_edges SET namespace = 'hobbii';
         "#,
     )
     .map_err(|e| format!("migration v7: {}", e))

@@ -283,7 +283,7 @@ mod tests {
 
     #[test]
     fn unix_and_relative_paths_are_not_windows_paths() {
-        assert_eq!(normalize_windows_path("/Users/byron/projects/hearth"), None);
+        assert_eq!(normalize_windows_path("/Users/alex/projects/numbat"), None);
         assert_eq!(normalize_windows_path("src/main.rs"), None);
         assert_eq!(normalize_windows_path("D:relative"), None);
     }

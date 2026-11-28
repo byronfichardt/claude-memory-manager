@@ -129,11 +129,11 @@ const CLASSIFY_SYSTEM: &str = r#"You classify memories from a knowledge base int
 Rules:
 1. Assign each memory to exactly one topic.
 2. STRONGLY prefer broad, reusable topics. Don't create a topic that will only have 1 member — find a broader bucket.
-3. Topics are FUNCTIONAL categories (what kind of knowledge), NOT project names. Memories about specific projects (e.g. "launchpad", "hearth", "vigil") should be classified by WHAT they're about (deployment, architecture, setup) — never by the project name itself.
+3. Topics are FUNCTIONAL categories (what kind of knowledge), NOT project names. Memories about specific projects (e.g. "launchpad", "numbat", "vigil") should be classified by WHAT they're about (deployment, architecture, setup) — never by the project name itself.
 4. Topics should be short (1-2 words), lowercase, kebab-case if multi-word.
 5. Prefer existing topics when applicable. Existing topics listed in the prompt should be reused unless the memory truly doesn't fit any of them.
 6. Good topic examples: "deployment", "testing", "user-profile", "docker", "database", "git-workflow", "projects", "architecture", "security".
-7. Bad topic examples: "general", "misc", "other", "stuff", "notes", "launchpad" (project name), "hearth" (project name), "work-project-x" (too specific).
+7. Bad topic examples: "general", "misc", "other", "stuff", "notes", "launchpad" (project name), "numbat" (project name), "work-project-x" (too specific).
 
 Respond with ONLY valid JSON in this exact format (no prose, no markdown fences):
 {"assignments": [{"id": "memory-id", "topic": "topic-name"}]}"#;
@@ -143,7 +143,7 @@ const CONSOLIDATE_SYSTEM: &str = r#"You consolidate topic buckets in a memory kn
 MERGE THESE:
 1. Single-member topics that fit naturally into an existing broader topic (e.g. "file-safety" → "safety").
 2. Clearly overlapping / semantically redundant topic pairs (e.g. "workflow" + "git-workflow").
-3. Project-name topics (named after a specific project/product like "launchpad", "hearth", "vigil") — consolidate into a broader topic like "projects".
+3. Project-name topics (named after a specific project/product like "launchpad", "numbat", "vigil") — consolidate into a broader topic like "projects".
 
 DO NOT MERGE:
 1. Any topic with 5 or more members — these are healthy, leave them alone even if semantically adjacent to another topic.
@@ -204,7 +204,7 @@ SPLIT when:
 DO NOT SPLIT when:
 1. The memories all share one coherent theme, even if the bucket is large.
 2. A proposed sub-group would have fewer than 3 members.
-3. The split would just create a project-name topic (e.g. "hearth-deployment") — project-specific buckets are explicitly discouraged.
+3. The split would just create a project-name topic (e.g. "numbat-deployment") — project-specific buckets are explicitly discouraged.
 4. You're uncertain. A large coherent topic is better than a bad split.
 
 When splitting, you may leave some members in the original topic by naming it as one of the sub-topics. Every member_id you list must currently be in the topic being evaluated. Write every id out in full — never shorten a list with "..." or a comment.

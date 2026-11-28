@@ -50,7 +50,7 @@ const CLAUDE_WORKTREE_SEGMENTS: [&str; 2] = [".claude/worktrees/", ".claude\\wor
 
 /// Settings key holding a JSON object of `{ "<path prefix>": "<canonical path>" }`.
 /// Used for checkouts that are genuine clones rather than worktrees (e.g. the
-/// bugsnag-triage working copies under ~/.local/var), which `find_git_root`
+/// error-triage working copies under ~/.local/var), which `find_git_root`
 /// legitimately resolves to themselves.
 const SETTING_PROJECT_ALIASES: &str = "project_aliases";
 
@@ -130,8 +130,8 @@ pub fn resolve_project(cwd: &Path) -> Option<PathBuf> {
 }
 
 /// True if two paths share their immediate parent directory.
-/// e.g. /Users/byron/projects/personal/hearth and /Users/byron/projects/personal/classifyhq
-/// both have parent /Users/byron/projects/personal — returns true.
+/// e.g. /Users/alex/projects/personal/numbat and /Users/alex/projects/personal/bilby
+/// both have parent /Users/alex/projects/personal — returns true.
 pub fn shared_parent(a: &Path, b: &Path) -> bool {
     match (a.parent(), b.parent()) {
         (Some(pa), Some(pb)) => platform::same_path(pa, pb),
@@ -597,29 +597,29 @@ mod tests {
 
     #[test]
     fn shared_parent_exact_match() {
-        let a = Path::new("/Users/byron/projects/personal/hearth");
-        let b = Path::new("/Users/byron/projects/personal/classifyhq");
+        let a = Path::new("/Users/alex/projects/personal/numbat");
+        let b = Path::new("/Users/alex/projects/personal/bilby");
         assert!(shared_parent(a, b));
     }
 
     #[test]
     fn shared_parent_different_depths() {
-        let a = Path::new("/Users/byron/projects/personal/hearth");
-        let b = Path::new("/Users/byron/projects/work/hobbii-api");
+        let a = Path::new("/Users/alex/projects/personal/numbat");
+        let b = Path::new("/Users/alex/projects/work/acme-api");
         assert!(!shared_parent(a, b));
     }
 
     #[test]
     fn shared_parent_identical_paths() {
-        let a = Path::new("/Users/byron/projects/personal/hearth");
-        let b = Path::new("/Users/byron/projects/personal/hearth");
+        let a = Path::new("/Users/alex/projects/personal/numbat");
+        let b = Path::new("/Users/alex/projects/personal/numbat");
         // Same path → same parent
         assert!(shared_parent(a, b));
     }
 
     #[test]
     fn resolve_memory_scope_user_is_always_global() {
-        let p = Path::new("/projects/hearth");
+        let p = Path::new("/projects/numbat");
         assert_eq!(resolve_memory_scope(Some("user"), None, Some(p)), None);
         assert_eq!(resolve_memory_scope(Some("user"), Some("/override"), Some(p)), None);
         assert_eq!(resolve_memory_scope(Some("user"), Some("global"), None), None);
@@ -627,7 +627,7 @@ mod tests {
 
     #[test]
     fn resolve_memory_scope_explicit_override() {
-        let p = Path::new("/projects/hearth");
+        let p = Path::new("/projects/numbat");
         assert_eq!(
             resolve_memory_scope(Some("project"), Some("global"), Some(p)),
             None
@@ -640,27 +640,27 @@ mod tests {
 
     #[test]
     fn resolve_memory_scope_feedback_defaults_global() {
-        let p = Path::new("/projects/hearth");
+        let p = Path::new("/projects/numbat");
         assert_eq!(resolve_memory_scope(Some("feedback"), None, Some(p)), None);
         assert_eq!(resolve_memory_scope(Some("reference"), None, Some(p)), None);
     }
 
     #[test]
     fn resolve_memory_scope_project_defaults_to_detected() {
-        let p = Path::new("/projects/hearth");
+        let p = Path::new("/projects/numbat");
         assert_eq!(
             resolve_memory_scope(Some("project"), None, Some(p)),
-            Some("/projects/hearth".to_string())
+            Some("/projects/numbat".to_string())
         );
         assert_eq!(resolve_memory_scope(Some("project"), None, None), None);
     }
 
     #[test]
     fn resolve_memory_scope_no_type_defaults_to_detected() {
-        let p = Path::new("/projects/hearth");
+        let p = Path::new("/projects/numbat");
         assert_eq!(
             resolve_memory_scope(None, None, Some(p)),
-            Some("/projects/hearth".to_string())
+            Some("/projects/numbat".to_string())
         );
     }
 
@@ -680,30 +680,30 @@ mod tests {
     fn infer_project_from_transcript_picks_most_common_root() {
         // Build a fake git repo structure
         let root = tmpdir();
-        let hearth = root.join("hearth");
-        let classify = root.join("classifyhq");
-        fs::create_dir_all(hearth.join("src")).unwrap();
+        let numbat = root.join("numbat");
+        let classify = root.join("bilby");
+        fs::create_dir_all(numbat.join("src")).unwrap();
         fs::create_dir_all(classify.join("src")).unwrap();
-        fs::create_dir_all(hearth.join(".git")).unwrap();
+        fs::create_dir_all(numbat.join(".git")).unwrap();
         fs::create_dir_all(classify.join(".git")).unwrap();
 
-        let hearth_file = hearth.join("src/main.rs");
+        let numbat_file = numbat.join("src/main.rs");
         let classify_file = classify.join("src/app.ts");
-        fs::write(&hearth_file, "").unwrap();
+        fs::write(&numbat_file, "").unwrap();
         fs::write(&classify_file, "").unwrap();
 
-        // Build a transcript with 3 Hearth tool uses and 1 ClassifyHQ
+        // Build a transcript with 3 Numbat tool uses and 1 Bilby
         let transcript_path = root.join("transcript.jsonl");
         let entries = vec![
-            make_tool_use_line("Read", &hearth_file.to_string_lossy()),
-            make_tool_use_line("Edit", &hearth_file.to_string_lossy()),
+            make_tool_use_line("Read", &numbat_file.to_string_lossy()),
+            make_tool_use_line("Edit", &numbat_file.to_string_lossy()),
             make_tool_use_line("Read", &classify_file.to_string_lossy()),
-            make_tool_use_line("Write", &hearth_file.to_string_lossy()),
+            make_tool_use_line("Write", &numbat_file.to_string_lossy()),
         ];
         fs::write(&transcript_path, entries.join("\n")).unwrap();
 
         let detected = infer_project_from_transcript(&transcript_path);
-        assert_eq!(detected, Some(hearth));
+        assert_eq!(detected, Some(numbat));
     }
 
     #[test]
@@ -726,7 +726,7 @@ mod tests {
     fn active_project_roundtrip_returns_written_path() {
         let dir = tmpdir();
         let file = dir.join("active.json");
-        let project = PathBuf::from("/Users/byron/projects/personal/hearth");
+        let project = PathBuf::from("/Users/alex/projects/personal/numbat");
 
         write_active_project_at(&file, "sess-1", Some(&project), 1_000);
         let got = read_active_project_at(&file, None, 1_000);
@@ -737,10 +737,10 @@ mod tests {
     fn active_project_picks_most_recent_session() {
         let dir = tmpdir();
         let file = dir.join("active.json");
-        let hearth = PathBuf::from("/projects/hearth");
-        let classify = PathBuf::from("/projects/classifyhq");
+        let numbat = PathBuf::from("/projects/numbat");
+        let classify = PathBuf::from("/projects/bilby");
 
-        write_active_project_at(&file, "sess-old", Some(&hearth), 1_000);
+        write_active_project_at(&file, "sess-old", Some(&numbat), 1_000);
         write_active_project_at(&file, "sess-new", Some(&classify), 1_100);
 
         let got = read_active_project_at(&file, None, 1_100);
@@ -757,23 +757,23 @@ mod tests {
     fn active_project_unchanged_pointer_is_not_rewritten() {
         let dir = tmpdir();
         let file = dir.join("active.json");
-        let hearth = PathBuf::from("/projects/hearth");
+        let numbat = PathBuf::from("/projects/numbat");
 
-        write_active_project_at(&file, "sess-1", Some(&hearth), 1_000);
-        write_active_project_at(&file, "sess-1", Some(&hearth), 1_010);
+        write_active_project_at(&file, "sess-1", Some(&numbat), 1_000);
+        write_active_project_at(&file, "sess-1", Some(&numbat), 1_010);
 
         assert_eq!(recorded_updated_at(&file, "sess-1"), 1_000);
-        assert_eq!(read_active_project_at(&file, None, 1_010), Some(hearth));
+        assert_eq!(read_active_project_at(&file, None, 1_010), Some(numbat));
     }
 
     #[test]
     fn active_project_rewritten_only_when_project_changes() {
         let dir = tmpdir();
         let file = dir.join("active.json");
-        let hearth = PathBuf::from("/projects/hearth");
-        let classify = PathBuf::from("/projects/classifyhq");
+        let numbat = PathBuf::from("/projects/numbat");
+        let classify = PathBuf::from("/projects/bilby");
 
-        write_active_project_at(&file, "sess-1", Some(&hearth), 1_000);
+        write_active_project_at(&file, "sess-1", Some(&numbat), 1_000);
         write_active_project_at(&file, "sess-1", Some(&classify), 1_010);
         assert_eq!(recorded_updated_at(&file, "sess-1"), 1_010);
 
@@ -787,10 +787,10 @@ mod tests {
     fn active_project_idle_session_dropped_after_retention() {
         let dir = tmpdir();
         let file = dir.join("active.json");
-        let hearth = PathBuf::from("/projects/hearth");
-        let classify = PathBuf::from("/projects/classifyhq");
+        let numbat = PathBuf::from("/projects/numbat");
+        let classify = PathBuf::from("/projects/bilby");
 
-        write_active_project_at(&file, "sess-idle", Some(&hearth), 1_000);
+        write_active_project_at(&file, "sess-idle", Some(&numbat), 1_000);
         let week_later = 1_000 + ACTIVE_PROJECT_RETENTION_SECS + 1;
         write_active_project_at(&file, "sess-new", Some(&classify), week_later);
 
@@ -802,15 +802,15 @@ mod tests {
     fn active_project_own_session_wins_over_fresher_session() {
         let dir = tmpdir();
         let file = dir.join("active.json");
-        let hearth = PathBuf::from("/projects/hearth");
-        let classify = PathBuf::from("/projects/classifyhq");
+        let numbat = PathBuf::from("/projects/numbat");
+        let classify = PathBuf::from("/projects/bilby");
 
-        write_active_project_at(&file, "sess-1", Some(&hearth), 1_000);
+        write_active_project_at(&file, "sess-1", Some(&numbat), 1_000);
         write_active_project_at(&file, "sess-2", Some(&classify), 1_005);
-        write_active_project_at(&file, "sess-1", Some(&hearth), 1_010);
+        write_active_project_at(&file, "sess-1", Some(&numbat), 1_010);
 
         assert_eq!(recorded_updated_at(&file, "sess-1"), 1_000);
-        assert_eq!(read_active_project_at(&file, Some("sess-1"), 1_010), Some(hearth));
+        assert_eq!(read_active_project_at(&file, Some("sess-1"), 1_010), Some(numbat));
         assert_eq!(read_active_project_at(&file, Some("sess-2"), 1_010), Some(classify.clone()));
         assert_eq!(read_active_project_at(&file, Some("sess-unknown"), 1_010), Some(classify));
     }
@@ -819,9 +819,9 @@ mod tests {
     fn active_project_own_session_without_project_does_not_borrow_another() {
         let dir = tmpdir();
         let file = dir.join("active.json");
-        let hearth = PathBuf::from("/projects/hearth");
+        let numbat = PathBuf::from("/projects/numbat");
 
-        write_active_project_at(&file, "sess-repo", Some(&hearth), 1_000);
+        write_active_project_at(&file, "sess-repo", Some(&numbat), 1_000);
         write_active_project_at(&file, "sess-home", None, 1_005);
 
         assert_eq!(read_active_project_at(&file, Some("sess-home"), 1_005), None);
@@ -831,8 +831,8 @@ mod tests {
     fn active_project_expires_past_ttl() {
         let dir = tmpdir();
         let file = dir.join("active.json");
-        let hearth = PathBuf::from("/projects/hearth");
-        write_active_project_at(&file, "sess-1", Some(&hearth), 1_000);
+        let numbat = PathBuf::from("/projects/numbat");
+        write_active_project_at(&file, "sess-1", Some(&numbat), 1_000);
 
         // Read well past the TTL window
         let got = read_active_project_at(&file, None, 1_000 + ACTIVE_PROJECT_TTL_SECS + 1);
@@ -843,9 +843,9 @@ mod tests {
     fn active_project_none_clears_for_session() {
         let dir = tmpdir();
         let file = dir.join("active.json");
-        let hearth = PathBuf::from("/projects/hearth");
+        let numbat = PathBuf::from("/projects/numbat");
 
-        write_active_project_at(&file, "sess-1", Some(&hearth), 1_000);
+        write_active_project_at(&file, "sess-1", Some(&numbat), 1_000);
         write_active_project_at(&file, "sess-1", None, 1_050);
 
         let got = read_active_project_at(&file, None, 1_050);
@@ -863,8 +863,8 @@ mod tests {
     fn active_project_write_ignores_empty_session_id() {
         let dir = tmpdir();
         let file = dir.join("active.json");
-        let hearth = PathBuf::from("/projects/hearth");
-        write_active_project_at(&file, "", Some(&hearth), 1_000);
+        let numbat = PathBuf::from("/projects/numbat");
+        write_active_project_at(&file, "", Some(&numbat), 1_000);
         assert!(!file.exists());
     }
 
@@ -912,15 +912,15 @@ mod tests {
     #[test]
     fn canonical_project_collapses_a_real_linked_worktree() {
         let base = tmpdir();
-        let main_repo = base.join("loyalty-service");
-        let worktree = main_repo.join(".claude/worktrees/TAF-3045");
-        fs::create_dir_all(main_repo.join(".git/worktrees/TAF-3045")).unwrap();
+        let main_repo = base.join("billing-service");
+        let worktree = main_repo.join(".claude/worktrees/PROJ-3045");
+        fs::create_dir_all(main_repo.join(".git/worktrees/PROJ-3045")).unwrap();
         fs::create_dir_all(&worktree).unwrap();
         fs::write(
             worktree.join(".git"),
             format!(
                 "gitdir: {}\n",
-                main_repo.join(".git/worktrees/TAF-3045").display()
+                main_repo.join(".git/worktrees/PROJ-3045").display()
             ),
         )
         .unwrap();
@@ -934,27 +934,27 @@ mod tests {
     /// The checkout is gone but the recorded project string survives in the store.
     #[test]
     fn canonical_project_strips_worktree_suffix_when_checkout_is_missing() {
-        let p = Path::new("/Users/byron/projects/work/loyalty-service/.claude/worktrees/TAF-3255");
+        let p = Path::new("/Users/alex/projects/work/billing-service/.claude/worktrees/PROJ-3255");
         assert_eq!(
             canonical_project_with_aliases(p, &no_aliases()),
-            PathBuf::from("/Users/byron/projects/work/loyalty-service")
+            PathBuf::from("/Users/alex/projects/work/billing-service")
         );
     }
 
     #[test]
     fn canonical_project_strips_nested_paths_below_a_worktree() {
         let p = Path::new(
-            "/Users/byron/projects/work/loyalty-service/.claude/worktrees/TAF-3045/.cognito-tmp",
+            "/Users/alex/projects/work/billing-service/.claude/worktrees/PROJ-3045/.scratch-tmp",
         );
         assert_eq!(
             canonical_project_with_aliases(p, &no_aliases()),
-            PathBuf::from("/Users/byron/projects/work/loyalty-service")
+            PathBuf::from("/Users/alex/projects/work/billing-service")
         );
     }
 
     #[test]
     fn canonical_project_leaves_an_ordinary_repo_untouched() {
-        let p = Path::new("/Users/byron/projects/work/loyalty-service");
+        let p = Path::new("/Users/alex/projects/work/billing-service");
         assert_eq!(canonical_project_with_aliases(p, &no_aliases()), p);
     }
 
@@ -964,15 +964,15 @@ mod tests {
     fn canonical_project_applies_the_alias_table() {
         let mut aliases = HashMap::new();
         aliases.insert(
-            "/Users/byron/.local/var/bugsnag-triage/repo".to_string(),
-            "/Users/byron/projects/work/shopify-sanity-connector".to_string(),
+            "/Users/alex/.local/var/error-triage/repo".to_string(),
+            "/Users/alex/projects/work/storefront-connector".to_string(),
         );
         assert_eq!(
             canonical_project_with_aliases(
-                Path::new("/Users/byron/.local/var/bugsnag-triage/repo"),
+                Path::new("/Users/alex/.local/var/error-triage/repo"),
                 &aliases
             ),
-            PathBuf::from("/Users/byron/projects/work/shopify-sanity-connector")
+            PathBuf::from("/Users/alex/projects/work/storefront-connector")
         );
     }
 
@@ -995,25 +995,25 @@ mod tests {
     fn resolve_memory_scope_canonicalises_an_explicit_worktree_path() {
         let scope = resolve_memory_scope_with_aliases(
             Some("project"),
-            Some("/Users/byron/projects/work/loyalty-service/.claude/worktrees/TAF-3045"),
+            Some("/Users/alex/projects/work/billing-service/.claude/worktrees/PROJ-3045"),
             None,
             &no_aliases(),
         );
         assert_eq!(
             scope.as_deref(),
-            Some("/Users/byron/projects/work/loyalty-service")
+            Some("/Users/alex/projects/work/billing-service")
         );
     }
 
     #[test]
     fn resolve_memory_scope_canonicalises_the_detected_project_too() {
         let detected =
-            Path::new("/Users/byron/projects/work/shopify-theme/.claude/worktrees/TAF-3079");
+            Path::new("/Users/alex/projects/work/storefront-theme/.claude/worktrees/PROJ-3079");
         let scope =
             resolve_memory_scope_with_aliases(Some("project"), None, Some(detected), &no_aliases());
         assert_eq!(
             scope.as_deref(),
-            Some("/Users/byron/projects/work/shopify-theme")
+            Some("/Users/alex/projects/work/storefront-theme")
         );
     }
 
@@ -1021,7 +1021,7 @@ mod tests {
     fn resolve_memory_scope_still_forces_user_type_global() {
         let scope = resolve_memory_scope_with_aliases(
             Some("user"),
-            Some("/Users/byron/projects/work/loyalty-service/.claude/worktrees/TAF-3045"),
+            Some("/Users/alex/projects/work/billing-service/.claude/worktrees/PROJ-3045"),
             None,
             &no_aliases(),
         );

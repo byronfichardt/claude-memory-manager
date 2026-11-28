@@ -190,9 +190,9 @@ mod tests {
     #[test]
     fn prefilter_matches_status_titles() {
         for title in [
-            "TAF-2671 + TAF-2676 implemented locally — completion state",
-            "Aethermon Town-tier skeleton (Phase 1) DONE",
-            "TAF-3632 root cause not proven",
+            "PROJ-2671 + PROJ-2676 implemented locally — completion state",
+            "Quokka Town-tier skeleton (Phase 1) DONE",
+            "PROJ-3632 root cause not proven",
             "Family-read vs running-read status per service (2026-08-25)",
             "State of the billing migration",
         ] {
@@ -205,7 +205,7 @@ mod tests {
         assert!(!looks_like_snapshot(&mem("Deploys go through Kamal on Hetzner", "project", 0)));
         assert!(!looks_like_snapshot(&mem("Abandoned carts sync nightly", "project", 0)));
         assert!(!looks_like_snapshot(&mem("Status checks must pass before merge", "feedback", 0)));
-        assert!(!looks_like_snapshot(&mem("Byron's status updates go in Slack", "user", 0)));
+        assert!(!looks_like_snapshot(&mem("The user's status updates go in Slack", "user", 0)));
         assert!(!looks_like_snapshot(&mem("utf-8 handling in x-forwarded headers", "project", 0)));
     }
 
@@ -223,10 +223,10 @@ mod tests {
 
     #[test]
     fn needs_review_skips_reviewed_memories() {
-        let live = vec![mem("TAF-1 DONE", "project", 0), mem("TAF-2 DONE", "project", 0)];
-        let verdicts = HashMap::from([("TAF-1 DONE".to_string(), snapshots::KNOWLEDGE.to_string())]);
+        let live = vec![mem("PROJ-1 DONE", "project", 0), mem("PROJ-2 DONE", "project", 0)];
+        let verdicts = HashMap::from([("PROJ-1 DONE".to_string(), snapshots::KNOWLEDGE.to_string())]);
         let ids: Vec<&str> = needs_review(&live, &verdicts).iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, vec!["TAF-2 DONE"]);
+        assert_eq!(ids, vec!["PROJ-2 DONE"]);
     }
 
     #[test]

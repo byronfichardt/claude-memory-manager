@@ -115,8 +115,8 @@ pub fn pair_similarity(a: &Memory, b: &Memory) -> f64 {
 }
 
 pub fn are_near_duplicates(a: &Memory, b: &Memory) -> bool {
-    // Opposite project-scoped facts must never cluster. Aethermon "write
-    // everything to prod" and Sanity "never write to prod" share wording
+    // Opposite project-scoped facts must never cluster. Quokka "write
+    // everything to prod" and Connector "never write to prod" share wording
     // and must stay two memories.
     if !same_scope(a.project.as_deref(), b.project.as_deref()) {
         return false;
@@ -128,7 +128,7 @@ pub fn are_near_duplicates(a: &Memory, b: &Memory) -> bool {
     lexical_similarity(a, b) + f64::EPSILON >= LEXICAL_CLUSTER_THRESHOLD
 }
 
-/// Same concrete project, or both global. Mixed (aethermon vs sanity, or
+/// Same concrete project, or both global. Mixed (quokka vs connector, or
 /// global vs project) is not a duplicate — it is usually an exception.
 pub fn same_scope(a: Option<&str>, b: Option<&str>) -> bool {
     a == b
@@ -453,8 +453,8 @@ mod tests {
 
     #[test]
     fn proof_opposite_project_rules_are_not_clustered() {
-        let aethermon = "/Users/byron/projects/personal/aethermon";
-        let sanity = "/Users/byron/projects/personal/shopify-sanity-connector";
+        let quokka = "/Users/alex/projects/personal/quokka";
+        let connector = "/Users/alex/projects/personal/storefront-connector";
         let store = vec![
             mem(
                 "ae",
@@ -462,7 +462,7 @@ mod tests {
                 "with details write all to production",
                 Some("deployment"),
                 Some("project"),
-                Some(aethermon),
+                Some(quokka),
             ),
             mem(
                 "sa",
@@ -470,7 +470,7 @@ mod tests {
                 "never write to production",
                 Some("deployment"),
                 Some("project"),
-                Some(sanity),
+                Some(connector),
             ),
         ];
 
@@ -482,28 +482,28 @@ mod tests {
         let clusters = cluster_storewide(&store);
         assert!(
             clusters.is_empty(),
-            "aethermon 'write all to prod' and sanity 'never write to prod' must stay two memories: {clusters:?}"
+            "quokka 'write all to prod' and connector 'never write to prod' must stay two memories: {clusters:?}"
         );
         assert!(!are_near_duplicates(&store[0], &store[1]));
         assert!(!merge_projects_compatible(&[
-            Some(aethermon),
-            Some(sanity)
+            Some(quokka),
+            Some(connector)
         ]));
 
-        // Writing the sanity rule against a store that only has the
-        // aethermon rule must not be treated as a duplicate.
+        // Writing the connector rule against a store that only has the
+        // quokka rule must not be treated as a duplicate.
         assert!(find_near_duplicate(
             &store[..1],
             "write to production info",
             "never write to production",
-            Some(sanity),
+            Some(connector),
         )
         .is_none());
     }
 
     #[test]
     fn proof_legacy_merge_promotes_to_global_new_keeps_project() {
-        let mixed = [Some("/tmp/aethermon"), None];
+        let mixed = [Some("/tmp/quokka"), None];
         // Legacy: any disagreement → None (global). That is the bug.
         let legacy_global = if mixed.iter().all(|p| *p == mixed[0]) {
             mixed[0]
@@ -518,7 +518,7 @@ mod tests {
         let next = merge_project(&mixed);
         assert_eq!(
             next.as_deref(),
-            Some("/tmp/aethermon"),
+            Some("/tmp/quokka"),
             "new merge must keep the repo-local scope, not promote to global"
         );
         assert!(
