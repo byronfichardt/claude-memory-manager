@@ -74,12 +74,12 @@ pub fn quit_app() {
 
 #[tauri::command]
 pub async fn store_list_memories() -> Result<Vec<memories::Memory>, String> {
-    blocking(memories::list_all).await
+    blocking(memories::list_live).await
 }
 
 #[tauri::command]
 pub async fn store_list_memories_by_topic(topic: String) -> Result<Vec<memories::Memory>, String> {
-    blocking(move || memories::list_by_topic(&topic)).await
+    blocking(move || memories::list_live_by_topic(&topic)).await
 }
 
 #[tauri::command]

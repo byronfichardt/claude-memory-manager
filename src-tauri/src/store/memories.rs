@@ -370,61 +370,74 @@ pub fn bulk_delete(ids: &[String]) -> Result<usize, String> {
     })
 }
 
+fn query_memories(
+    conn: &Connection,
+    sql: &str,
+    params: impl rusqlite::Params,
+) -> Result<Vec<Memory>, String> {
+    let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(params, row_to_memory).map_err(|e| e.to_string())?;
+    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(|e| e.to_string())
+}
+
+/// Every memory, archived ones included.
 pub fn list_all() -> Result<Vec<Memory>, String> {
+    with_conn(|conn| query_memories(conn, "SELECT * FROM memories ORDER BY updated_at DESC", []))
+}
+
+/// Every memory that is in recall.
+pub fn list_live() -> Result<Vec<Memory>, String> {
     with_conn(|conn| {
-        let mut stmt = conn
-            .prepare("SELECT * FROM memories ORDER BY updated_at DESC")
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map([], row_to_memory)
-            .map_err(|e| e.to_string())?;
-        let mut out = Vec::new();
-        for r in rows {
-            out.push(r.map_err(|e| e.to_string())?);
-        }
-        Ok(out)
+        query_memories(
+            conn,
+            "SELECT * FROM memories WHERE archived_at IS NULL ORDER BY updated_at DESC",
+            [],
+        )
     })
 }
 
+/// A topic's memories, archived ones included: what moves when the topic does.
 pub fn list_by_topic(topic: &str) -> Result<Vec<Memory>, String> {
     with_conn(|conn| {
-        let mut stmt = conn
-            .prepare("SELECT * FROM memories WHERE topic = ?1 ORDER BY updated_at DESC")
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map(params![topic], row_to_memory)
-            .map_err(|e| e.to_string())?;
-        let mut out = Vec::new();
-        for r in rows {
-            out.push(r.map_err(|e| e.to_string())?);
-        }
-        Ok(out)
+        query_memories(
+            conn,
+            "SELECT * FROM memories WHERE topic = ?1 ORDER BY updated_at DESC",
+            params![topic],
+        )
     })
 }
 
+/// A topic's memories that are in recall.
+pub fn list_live_by_topic(topic: &str) -> Result<Vec<Memory>, String> {
+    with_conn(|conn| {
+        query_memories(
+            conn,
+            "SELECT * FROM memories WHERE topic = ?1 AND archived_at IS NULL ORDER BY updated_at DESC",
+            params![topic],
+        )
+    })
+}
+
+/// Live memories awaiting classification.
 pub fn list_untopiced() -> Result<Vec<Memory>, String> {
     with_conn(|conn| {
-        let mut stmt = conn
-            .prepare("SELECT * FROM memories WHERE topic IS NULL ORDER BY created_at DESC")
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map([], row_to_memory)
-            .map_err(|e| e.to_string())?;
-        let mut out = Vec::new();
-        for r in rows {
-            out.push(r.map_err(|e| e.to_string())?);
-        }
-        Ok(out)
+        query_memories(
+            conn,
+            "SELECT * FROM memories WHERE topic IS NULL AND archived_at IS NULL ORDER BY created_at DESC",
+            [],
+        )
     })
 }
 
-/// Number of memories still awaiting classification. Cheap counterpart to
+/// Number of live memories still awaiting classification. Cheap counterpart to
 /// `list_untopiced` for the auto-organize trigger, which only needs the count.
 pub fn count_untopiced() -> Result<i64, String> {
     with_conn(|conn| {
-        conn.query_row("SELECT COUNT(*) FROM memories WHERE topic IS NULL", [], |r| {
-            r.get(0)
-        })
+        conn.query_row(
+            "SELECT COUNT(*) FROM memories WHERE topic IS NULL AND archived_at IS NULL",
+            [],
+            |r| r.get(0),
+        )
         .map_err(|e| e.to_string())
     })
 }
@@ -575,9 +588,18 @@ pub fn near_duplicate_candidates_with_conn(
     Ok(out)
 }
 
+/// Every memory, archived ones included.
 pub fn count() -> Result<i64, String> {
     with_conn(|conn| {
         conn.query_row("SELECT COUNT(*) FROM memories", [], |r| r.get(0))
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// Memories that are in recall.
+pub fn count_live() -> Result<i64, String> {
+    with_conn(|conn| {
+        conn.query_row("SELECT COUNT(*) FROM memories WHERE archived_at IS NULL", [], |r| r.get(0))
             .map_err(|e| e.to_string())
     })
 }
@@ -1095,5 +1117,35 @@ mod expiry_and_profile_tests {
 
         assert!(ids.contains(&existing.id.as_str()));
         assert!(!ids.contains(&unrelated.id.as_str()));
+    }
+
+    #[test]
+    fn archived_memory_drops_out_of_live_lists_and_topic_counts() {
+        let _store = crate::store::test_store();
+        let topic = "bettong-topic";
+        let with_topic = |title: &str, content: &str| {
+            insert(NewMemory {
+                title: title.to_string(),
+                description: String::new(),
+                content: content.to_string(),
+                memory_type: Some("project".to_string()),
+                topic: Some(topic.to_string()),
+                source: None,
+                project: None,
+            })
+            .unwrap()
+        };
+        let kept = with_topic("Bettong cache keys", "Bettong cache keys are namespaced per tenant");
+        let retired = with_topic("Bettong legacy queue", "Bettong legacy queue drains nightly at two");
+        archive(&retired.id).unwrap();
+
+        let live: Vec<String> = list_live_by_topic(topic).unwrap().into_iter().map(|m| m.id).collect();
+        assert_eq!(live, vec![kept.id.clone()]);
+        assert_eq!(list_by_topic(topic).unwrap().len(), 2);
+        assert!(!list_live().unwrap().iter().any(|m| m.id == retired.id));
+        assert!(list_all().unwrap().iter().any(|m| m.id == retired.id));
+
+        let count = topics::list_all().unwrap().into_iter().find(|t| t.name == topic).unwrap().memory_count;
+        assert_eq!(count, 1);
     }
 }

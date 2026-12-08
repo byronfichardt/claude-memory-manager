@@ -41,7 +41,7 @@ pub fn ensure_with_conn(
     Ok(())
 }
 
-/// List all topics with their memory counts.
+/// List all topics with the number of live memories in each.
 pub fn list_all() -> Result<Vec<Topic>, String> {
     with_conn(|conn| {
         let mut stmt = conn
@@ -49,7 +49,7 @@ pub fn list_all() -> Result<Vec<Topic>, String> {
                 r#"SELECT t.name, t.description, t.color, t.created_at,
                           COUNT(m.id) as memory_count
                    FROM topics t
-                   LEFT JOIN memories m ON m.topic = t.name
+                   LEFT JOIN memories m ON m.topic = t.name AND m.archived_at IS NULL
                    GROUP BY t.name
                    ORDER BY memory_count DESC, t.name ASC"#,
             )

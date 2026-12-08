@@ -43,8 +43,11 @@ async function refreshStatus() {
   await app.loadStatus();
 }
 
+// A topic whose memories are all archived has nothing to show.
 const sortedTopics = computed(() =>
-  [...app.topics].sort((a, b) => b.memory_count - a.memory_count),
+  app.topics
+    .filter((t) => t.memory_count > 0)
+    .sort((a, b) => b.memory_count - a.memory_count),
 );
 
 const untopicCount = computed(() => {
@@ -299,7 +302,7 @@ async function organizeNow() {
           >
             Organize now
           </button>
-          <span class="section-meta">{{ app.topics.length }} topic{{ app.topics.length === 1 ? "" : "s" }}</span>
+          <span class="section-meta">{{ sortedTopics.length }} topic{{ sortedTopics.length === 1 ? "" : "s" }}</span>
         </div>
       </div>
 

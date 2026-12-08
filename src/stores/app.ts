@@ -64,7 +64,7 @@ export const useAppStore = defineStore("app", () => {
   const needsSetup = computed(
     () =>
       !bootstrap.value?.managed_section_present ||
-      (bootstrap.value?.memory_count ?? 0) === 0,
+      !bootstrap.value?.ingestion_done,
   );
   const needsMcpRegistration = computed(
     () => !(mcpStatus.value?.registered ?? false),
