@@ -26,8 +26,9 @@ An automated, self-organizing memory system for [Claude Code](https://code.claud
 5. **Organizes automatically** — a 4-phase AI pass (classify → dedup → consolidate → split oversized topics) runs on launch to keep the store clean. Every destructive step is snapshotted to a history log so you can undo.
 6. **Updates itself** — Settings → Updates checks GitHub Releases and installs signed updates with one click.
 7. **Exports / imports** — back the whole store up to JSON, restore on a new machine in merge or replace mode.
-8. **Lives in your menu bar** — runs as a macOS tray icon next to the clock. Right-click for "Open Dashboard" or "Quit". No Dock icon, no window clutter.
-9. **Provides a tiny UI** for browsing, searching, and editing memories when you want to — the app is meant to be mostly invisible.
+8. **Retires a workplace in one pass** — changing jobs or teams? Archive every memory that only applied to the old one, keep what is about you, and decide by hand only the few Claude cannot place.
+9. **Lives in your menu bar** — runs as a macOS tray icon next to the clock. Right-click for "Open Dashboard" or "Quit". No Dock icon, no window clutter.
+10. **Provides a tiny UI** for browsing, searching, and editing memories when you want to — the app is meant to be mostly invisible.
 
 ## How it works
 
@@ -115,12 +116,28 @@ Settings → Updates checks the latest GitHub release, shows release notes for a
 
 Settings → Memory store → Export JSON dumps every memory (with topics, edges, and project scopes) to a JSON file. Import accepts the same format in two modes: **merge** (additive, no deletions) and **replace** (wipes the existing store first — confirmed twice in the UI). Useful for moving between machines or for ad-hoc backups before risky organizer runs.
 
+Export has two scopes. **Everything** includes archived memories and keeps them archived when the bundle is imported. **Live only** leaves archived memories out of the file altogether, for a machine that should never hold them.
+
+### Changing workplace
+
+Memories about one employer's systems mislead Claude at the next: they still match prompts, and the standing rules among them are the strongest-ranked memories in the store. Settings → Memory store → Changing workplace retires them without a memory-by-memory review:
+
+1. **Tick the repositories that belonged to the old workplace.** Everything saved in those repositories is archived in one step, with no AI call. Repositories are grouped by parent folder, so one tick usually covers a whole employer.
+2. **Claude sorts the rest.** Memories with no repository are sent to `claude -p` in batches of 25, three batches at a time, and each comes back as *workplace* (archive), *portable* (keep), or *unsure*. Naming the old workplace and adding a line about it ("Kubernetes on AWS, Jira, Go services") makes the sort sharper.
+3. **You decide only the unsure ones.** Each is shown with Claude's reason and a Keep / Archive button, and Keep all / Archive all settles the lot.
+
+With **Keep general lessons** on, the ticked repositories go through Claude as well instead of being archived at once: memories that would hold anywhere (a debugging habit, a preference of yours) are lifted out to apply in every project, and the rest are archived. That costs more Claude calls; the form shows how many before you start.
+
+Sorting runs in the background, can be stopped and resumed, and never touches a memory saved after it started. Nothing is deleted: archived memories stay in the store, out of recall and out of the organizer's passes. Settings → Archived memories searches them and restores one at a time, and **Undo this move** puts back everything a move archived, including the repository of any memory it lifted out.
+
+Taking your memories to a new employer's machine? Run the move first, then export with **Live only** so the old workplace's memories never leave the old machine.
+
 ### Tiny UI
 
 - **Home**: topics grid with counts, one-click organize, status ribbon
 - **Topic detail**: list of memories, preview/edit mode (markdown rendering), inline delete
 - **Search**: FTS5 search across everything with highlighted snippets
-- **Settings**: General · Updates · Claude Code integration (per-config hook + MCP status table) · Memory store (DB path, ingest, export/import) · Organization (auto-organize, split threshold, undo last) · Danger zone (clean uninstall)
+- **Settings**: General · Updates · Claude Code integration (per-config hook + MCP status table) · Memory store (DB path, ingest, changing workplace, archived memories, export/import) · Organization (auto-organize, split threshold, undo last) · Danger zone (clean uninstall)
 
 Most users should rarely need to open the dashboard — it's the settings/maintenance panel for an otherwise invisible system.
 
@@ -151,10 +168,11 @@ Latency stays flat as the store grows — FTS5 + WAL mode handles 10K+ memories 
   - `src-tauri/src/services/organizer.rs` — 4-phase pass: classify / dedup / consolidate / split-oversized
   - `src-tauri/src/services/bootstrap.rs` — Manages `~/.claude*/CLAUDE.md` + `settings.json`
   - `src-tauri/src/services/ingestion.rs` — One-shot import of existing memory files
+  - `src-tauri/src/services/workplace.rs` — "Changing workplace": archive by repository, batch-sort the rest with `claude -p`, undo
   - `src-tauri/src/services/claude_api.rs` — `claude -p` subprocess wrapper (with `--strict-mcp-config` to prevent MCP recursion)
 - **Vue 3** frontend
   - Single Pinia store (`stores/app.ts`)
-  - 4 views: Home, Topic, Search, Settings
+  - Views: Home, Topic, Search, Graph, Dream, Settings, Changing workplace, Archived memories
   - Markdown rendering via [`marked`](https://marked.js.org)
 
 The same binary has three modes, selected by command-line flag:

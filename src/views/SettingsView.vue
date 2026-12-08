@@ -159,6 +159,7 @@ async function importMemories() {
   try {
     lastImport.value = await tauri.importMemories(path, importMode.value);
     await app.loadStatus();
+    refreshArchivedCount();
   } catch (e) {
     portableError.value = String(e);
   } finally {
@@ -461,8 +462,18 @@ function startEmbeddingPolling() {
   }, 2000);
 }
 
+const archivedCount = ref<number | null>(null);
+
+function refreshArchivedCount() {
+  tauri
+    .listArchivedMemories("", null, 1, 0)
+    .then((page) => (archivedCount.value = page.total))
+    .catch(() => (archivedCount.value = null));
+}
+
 onMounted(async () => {
   app.loadStatus();
+  refreshArchivedCount();
   tauri.getOs().then((v) => (os.value = v));
   refreshLaunchAtLogin();
   refreshAuthStatus();
@@ -941,6 +952,41 @@ function goHome() {
               <li v-for="(err, i) in app.lastSetupReport.ingestion.errors" :key="i">{{ err }}</li>
             </ul>
           </details>
+        </div>
+      </div>
+
+      <!-- Changing workplace -->
+      <div class="card">
+        <div class="row">
+          <div class="row-main">
+            <div class="label">Changing workplace</div>
+            <p class="sub">
+              Left a company or a team? Archive the memories that only applied
+              there in one pass, and keep the ones about you.
+            </p>
+          </div>
+          <button class="ghost-btn sm" @click="router.push({ name: 'workplace' })">
+            Open…
+          </button>
+        </div>
+      </div>
+
+      <!-- Archived memories -->
+      <div class="card">
+        <div class="row">
+          <div class="row-main">
+            <div class="label">
+              Archived memories
+              <span v-if="archivedCount !== null" class="count-note">{{ archivedCount }}</span>
+            </div>
+            <p class="sub">
+              Kept in the store but never shown to Claude. Search them and
+              restore any you want back.
+            </p>
+          </div>
+          <button class="ghost-btn sm" @click="router.push({ name: 'archive' })">
+            Browse…
+          </button>
         </div>
       </div>
 
@@ -1485,6 +1531,13 @@ function goHome() {
 .count-label {
   font-weight: 500;
   color: var(--color-text-primary);
+}
+.count-note {
+  margin-left: 0.375rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
 }
 
 /* Inline status line */

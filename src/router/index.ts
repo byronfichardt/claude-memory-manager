@@ -32,6 +32,16 @@ const routes = [
     name: "dream",
     component: () => import("@/views/DreamView.vue"),
   },
+  {
+    path: "/workplace",
+    name: "workplace",
+    component: () => import("@/views/WorkplaceView.vue"),
+  },
+  {
+    path: "/archive",
+    name: "archive",
+    component: () => import("@/views/ArchiveView.vue"),
+  },
 ];
 
 export const router = createRouter({
