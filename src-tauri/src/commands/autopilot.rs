@@ -12,7 +12,7 @@ use crate::store::{dreams, edges, history, memories, repo_edges, settings, snaps
 /// Run a blocking closure on tauri's blocking thread pool. Use for any
 /// command that touches the SQLite pool or other blocking I/O — keeps the
 /// async runtime worker (and the IPC bridge) free.
-async fn blocking<F, R>(f: F) -> Result<R, String>
+pub(crate) async fn blocking<F, R>(f: F) -> Result<R, String>
 where
     F: FnOnce() -> Result<R, String> + Send + 'static,
     R: Send + 'static,
