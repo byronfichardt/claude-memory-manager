@@ -123,8 +123,8 @@ export function useTauri() {
     getOs: () => invoke<string>("get_os"),
 
     // Export / import
-    exportMemories: (path: string) =>
-      invoke<ExportSummary>("export_memories", { path }),
+    exportMemories: (path: string, liveOnly = false) =>
+      invoke<ExportSummary>("export_memories", { path, liveOnly }),
     importMemories: (path: string, mode: ImportMode) =>
       invoke<ImportReport>("import_memories", { path, mode }),
 

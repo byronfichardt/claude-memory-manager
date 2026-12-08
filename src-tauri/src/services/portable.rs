@@ -11,7 +11,7 @@
 
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::store::{edges::MemoryEdge, memories::Memory, snapshots, topics::Topic, with_conn};
 
@@ -45,6 +45,12 @@ pub struct ExportedMemory {
     pub created_at: i64,
     pub updated_at: i64,
     pub access_count: i64,
+    /// Absent in bundles written before archive state was exported; those
+    /// import as live, as they always did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<i64>,
 }
 
 impl From<Memory> for ExportedMemory {
@@ -62,8 +68,20 @@ impl From<Memory> for ExportedMemory {
             created_at: m.created_at,
             updated_at: m.updated_at,
             access_count: m.access_count,
+            archived_at: m.archived_at,
+            expires_at: m.expires_at,
         }
     }
+}
+
+/// Which memories a bundle carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExportScope {
+    /// Everything, archived memories included and still archived on import.
+    Everything,
+    /// Only what is in recall: the bundle to take to a machine that should
+    /// never hold the archived memories at all.
+    LiveOnly,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -86,17 +104,26 @@ pub struct ImportReport {
     pub errors: Vec<String>,
 }
 
-/// Serialize the entire memory store as a JSON bundle.
-pub fn build_export() -> Result<String, String> {
-    with_conn(|conn| build_export_in(conn))
+/// Serialize the memory store as a JSON bundle.
+pub fn build_export(scope: ExportScope) -> Result<String, String> {
+    with_conn(|conn| build_export_in(conn, scope))
 }
 
 /// Implementation of `build_export` against an arbitrary connection. Useful
 /// for unit tests that want to run against an in-memory DB.
-pub fn build_export_in(conn: &Connection) -> Result<String, String> {
-    let topics = load_topics(conn)?;
-    let memories = load_memories_with_hash(conn)?;
-    let edges = load_edges(conn)?;
+pub fn build_export_in(conn: &Connection, scope: ExportScope) -> Result<String, String> {
+    let mut topics = load_topics(conn)?;
+    let mut memories = load_memories_with_hash(conn)?;
+    let mut edges = load_edges(conn)?;
+
+    if scope == ExportScope::LiveOnly {
+        memories.retain(|m| m.archived_at.is_none());
+        let kept: HashSet<&str> = memories.iter().map(|m| m.id.as_str()).collect();
+        edges.retain(|e| kept.contains(e.source_id.as_str()) && kept.contains(e.target_id.as_str()));
+        let used: HashSet<&str> = memories.iter().filter_map(|m| m.topic.as_deref()).collect();
+        topics.retain(|t| used.contains(t.name.as_str()));
+    }
+
     let memory_count = memories.len();
 
     let bundle = ExportBundle {
@@ -210,8 +237,9 @@ pub fn import_bundle_in(
                 conn.execute(
                     r#"INSERT INTO memories
                        (id, title, description, content, content_hash, memory_type,
-                        topic, source, project, created_at, updated_at, access_count)
-                       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"#,
+                        topic, source, project, created_at, updated_at, access_count,
+                        archived_at, expires_at)
+                       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"#,
                     params![
                         final_id,
                         mem.title,
@@ -225,6 +253,8 @@ pub fn import_bundle_in(
                         mem.created_at,
                         mem.updated_at,
                         mem.access_count,
+                        mem.archived_at,
+                        mem.expires_at,
                     ],
                 )
                 .map_err(|e| format!("insert memory {}: {}", mem.id, e))?;
@@ -352,7 +382,8 @@ fn load_memories_with_hash(conn: &Connection) -> Result<Vec<ExportedMemory>, Str
     let mut stmt = conn
         .prepare(
             r#"SELECT id, title, description, content, content_hash, memory_type,
-                      topic, source, project, created_at, updated_at, access_count
+                      topic, source, project, created_at, updated_at, access_count,
+                      archived_at, expires_at
                FROM memories ORDER BY created_at"#,
         )
         .map_err(|e| e.to_string())?;
@@ -371,6 +402,8 @@ fn load_memories_with_hash(conn: &Connection) -> Result<Vec<ExportedMemory>, Str
                 created_at: row.get("created_at")?,
                 updated_at: row.get("updated_at")?,
                 access_count: row.get("access_count")?,
+                archived_at: row.get("archived_at")?,
+                expires_at: row.get("expires_at")?,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -440,6 +473,7 @@ mod tests {
                 updated_at INTEGER NOT NULL,
                 access_count INTEGER NOT NULL DEFAULT 0,
                 archived_at INTEGER,
+                expires_at INTEGER,
                 FOREIGN KEY(topic) REFERENCES topics(name) ON DELETE SET NULL
             );
 
@@ -512,7 +546,7 @@ mod tests {
         setup_schema(&source);
         seed(&source);
 
-        let json = build_export_in(&source).unwrap();
+        let json = build_export_in(&source, ExportScope::Everything).unwrap();
         assert!(json.contains("\"version\""));
         assert!(json.contains("\"m1\""));
 
@@ -527,6 +561,71 @@ mod tests {
         assert_eq!(count(&target, "memories"), 3);
         assert_eq!(count(&target, "topics"), 1);
         assert_eq!(count(&target, "memory_edges"), 1);
+    }
+
+    fn archived_at(conn: &Connection, id: &str) -> Option<i64> {
+        conn.query_row("SELECT archived_at FROM memories WHERE id = ?1", params![id], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn archived_memory_is_still_archived_after_a_roundtrip() {
+        let source = Connection::open_in_memory().unwrap();
+        setup_schema(&source);
+        seed(&source);
+        source
+            .execute("UPDATE memories SET archived_at = 500, expires_at = 400 WHERE id = 'm2'", [])
+            .unwrap();
+
+        let json = build_export_in(&source, ExportScope::Everything).unwrap();
+        let target = Connection::open_in_memory().unwrap();
+        setup_schema(&target);
+        import_bundle_in(&target, &json, ImportMode::Merge).unwrap();
+
+        assert_eq!(archived_at(&target, "m2"), Some(500));
+        assert_eq!(archived_at(&target, "m1"), None);
+        let expires: Option<i64> = target
+            .query_row("SELECT expires_at FROM memories WHERE id = 'm2'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(expires, Some(400));
+    }
+
+    #[test]
+    fn bundle_without_archive_fields_imports_as_live() {
+        let bundle = serde_json::json!({
+            "version": BUNDLE_VERSION,
+            "exported_at": 0,
+            "memory_count": 1,
+            "topics": [],
+            "edges": [],
+            "memories": [
+                {"id": "old", "title": "t", "description": "", "content": "from an older export", "content_hash": null, "memory_type": null, "topic": null, "source": null, "project": null, "created_at": 5, "updated_at": 5, "access_count": 0}
+            ]
+        });
+        let conn = Connection::open_in_memory().unwrap();
+        setup_schema(&conn);
+        import_bundle_in(&conn, &bundle.to_string(), ImportMode::Merge).unwrap();
+        assert_eq!(archived_at(&conn, "old"), None);
+    }
+
+    #[test]
+    fn live_only_export_leaves_archived_memories_behind() {
+        let source = Connection::open_in_memory().unwrap();
+        setup_schema(&source);
+        seed(&source);
+        source
+            .execute("UPDATE memories SET archived_at = 500 WHERE id IN ('m1', 'm2')", [])
+            .unwrap();
+
+        let json = build_export_in(&source, ExportScope::LiveOnly).unwrap();
+        let bundle: ExportBundle = serde_json::from_str(&json).unwrap();
+
+        let ids: Vec<&str> = bundle.memories.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, vec!["m3"]);
+        assert_eq!(bundle.memory_count, 1);
+        // The m1-m2 edge and the topic only they used go with them.
+        assert!(bundle.edges.is_empty());
+        assert!(bundle.topics.is_empty());
     }
 
     #[test]
@@ -566,7 +665,7 @@ mod tests {
         setup_schema(&conn);
         seed(&conn);
 
-        let json = build_export_in(&conn).unwrap();
+        let json = build_export_in(&conn, ExportScope::Everything).unwrap();
 
         // Re-importing against the same DB must not duplicate anything.
         let report = import_bundle_in(&conn, &json, ImportMode::Merge).unwrap();
@@ -594,7 +693,7 @@ mod tests {
         let source = Connection::open_in_memory().unwrap();
         setup_schema(&source);
         seed(&source);
-        let json = build_export_in(&source).unwrap();
+        let json = build_export_in(&source, ExportScope::Everything).unwrap();
 
         import_bundle_in(&target, &json, ImportMode::Replace).unwrap();
         assert_eq!(count(&target, "memories"), 3);

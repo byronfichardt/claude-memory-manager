@@ -98,6 +98,7 @@ const lastExport = ref<ExportSummary | null>(null);
 const lastImport = ref<ImportReport | null>(null);
 const portableError = ref<string | null>(null);
 const importMode = ref<ImportMode>("merge");
+const exportLiveOnly = ref(false);
 
 function defaultExportName(): string {
   const d = new Date();
@@ -122,7 +123,7 @@ async function exportMemories() {
 
   exporting.value = true;
   try {
-    lastExport.value = await tauri.exportMemories(path);
+    lastExport.value = await tauri.exportMemories(path, exportLiveOnly.value);
   } catch (e) {
     portableError.value = String(e);
   } finally {
@@ -950,16 +951,44 @@ function goHome() {
             <div class="label">Back up memories</div>
             <p class="sub">
               Save a JSON bundle of topics, memories, and edges. Useful before
-              a reinstall or when moving machines.
+              a reinstall or when moving machines. <strong>Everything</strong>
+              keeps archived memories archived; <strong>Live only</strong>
+              leaves them out, for a machine that should never hold them.
             </p>
           </div>
-          <button
-            class="ghost-btn sm"
-            :disabled="exporting"
-            @click="exportMemories"
-          >
-            {{ exporting ? "Exporting…" : "Export JSON…" }}
-          </button>
+          <div class="button-group">
+            <div class="seg" role="radiogroup" aria-label="What to export">
+              <button
+                type="button"
+                class="seg-option"
+                :class="{ 'is-active': !exportLiveOnly }"
+                :disabled="exporting"
+                role="radio"
+                :aria-checked="!exportLiveOnly"
+                @click="exportLiveOnly = false"
+              >
+                Everything
+              </button>
+              <button
+                type="button"
+                class="seg-option"
+                :class="{ 'is-active': exportLiveOnly }"
+                :disabled="exporting"
+                role="radio"
+                :aria-checked="exportLiveOnly"
+                @click="exportLiveOnly = true"
+              >
+                Live only
+              </button>
+            </div>
+            <button
+              class="ghost-btn sm"
+              :disabled="exporting"
+              @click="exportMemories"
+            >
+              {{ exporting ? "Exporting…" : "Export JSON…" }}
+            </button>
+          </div>
         </div>
         <div v-if="lastExport" class="trace">
           <span class="trace-check">✓</span>

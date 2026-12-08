@@ -153,12 +153,18 @@ pub struct ExportSummary {
     pub bytes_written: usize,
 }
 
-/// Serialize the entire memory store to a JSON bundle and write it to `path`.
+/// Serialize the memory store to a JSON bundle and write it to `path`.
 /// The frontend picks the path via the dialog plugin's `save()` and passes it
 /// here — we do the actual I/O in Rust to keep capability surface minimal.
+/// `live_only` leaves archived memories out of the bundle altogether.
 #[tauri::command]
-pub fn export_memories(path: String) -> Result<ExportSummary, String> {
-    let json = portable::build_export()?;
+pub fn export_memories(path: String, live_only: Option<bool>) -> Result<ExportSummary, String> {
+    let scope = if live_only.unwrap_or(false) {
+        portable::ExportScope::LiveOnly
+    } else {
+        portable::ExportScope::Everything
+    };
+    let json = portable::build_export(scope)?;
     let bytes_written = json.len();
     std::fs::write(&path, &json).map_err(|e| format!("write {}: {}", path, e))?;
 
