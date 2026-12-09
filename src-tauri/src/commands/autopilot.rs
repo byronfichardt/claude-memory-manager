@@ -668,6 +668,8 @@ pub async fn get_dream_proposal_count() -> Result<i64, String> {
 
 /// Apply a "new" proposal — inserts it into the memory store.
 /// Apply a "stale" proposal — archives the flagged memory (reversible).
+/// Apply an "abstract" proposal — saves the general lesson and archives the
+/// episodic memories it replaces (reversible with Undo).
 #[tauri::command]
 pub async fn apply_dream_proposal(id: String) -> Result<(), String> {
     blocking(move || {
@@ -705,6 +707,11 @@ pub async fn apply_dream_proposal(id: String) -> Result<(), String> {
                 }
             }
             "conflict" => return Err("resolve a conflict by choosing which memory to keep".to_string()),
+            // Saves the lesson, archives the episodes and marks the proposal applied.
+            "abstract" => {
+                crate::services::episodic::apply(&proposal)?;
+                return Ok(());
+            }
             _ => {}
         }
 

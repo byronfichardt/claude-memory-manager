@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 
 use crate::services::claude_api::ClaudeClient;
-use crate::services::{dedup, ranking, snapshot_cleanup};
+use crate::services::{dedup, episodic, ranking, snapshot_cleanup};
 use crate::store::{dreams, edges, history, memories, settings, snapshots, topics};
 
 pub const PROGRESS_EVENT: &str = "organizer:progress";
@@ -253,6 +253,9 @@ pub struct OrganizerReport {
     pub conflicts_waiting: usize,
     #[serde(default)]
     pub snapshots_archived: usize,
+    /// Episodic memories grouped into general lessons, waiting in Dreaming.
+    #[serde(default)]
+    pub abstractions_proposed: usize,
     pub errors: Vec<String>,
 }
 
@@ -442,6 +445,14 @@ pub async fn run_full_pass(handle: Option<AppHandle>, force: bool) -> Result<Org
         Err(e) => report.errors.push(format!("dedup: {}", e)),
     }
 
+    // Phase 2.5: turn episodic memories (one ticket, one day) into the
+    // general lessons they share. Runs after dedup so paraphrases are already
+    // folded together; raises proposals for the user rather than rewriting.
+    match propose_abstractions(h, &client, &mut report).await {
+        Ok(()) => {}
+        Err(e) => report.errors.push(format!("abstract: {}", e)),
+    }
+
     // Phase 3: consolidate only if new classifications happened
     if report.classified_count > 0 || !report.new_topics_created.is_empty() {
         emit(h, "consolidate", "Consolidating overlapping topics", 0, 1);
@@ -479,6 +490,43 @@ pub async fn run_full_pass(handle: Option<AppHandle>, force: bool) -> Result<Org
     emit(h, "done", "Organize complete", 0, 0);
 
     Ok(report)
+}
+
+async fn propose_abstractions(
+    handle: Option<&AppHandle>,
+    client: &ClaudeClient,
+    report: &mut OrganizerReport,
+) -> Result<(), String> {
+    let live: Vec<memories::Memory> = memories::list_all()?
+        .into_iter()
+        .filter(|m| m.archived_at.is_none())
+        .collect();
+    let groups = episodic::candidate_groups(&live, &snapshots::verdicts()?, &dreams::abstracted_source_ids()?);
+
+    let total = groups.len();
+    for (i, group) in groups.iter().enumerate() {
+        emit(handle, "abstract", format!("Looking for lessons in {} episodic memories", group.len()), i, total);
+        let response = match client.analyze(episodic::ABSTRACT_SYSTEM, &episodic::group_prompt(group)).await {
+            Ok(r) => r,
+            Err(e) => {
+                report.errors.push(format!("abstract batch: {}", e));
+                continue;
+            }
+        };
+        let json = extract_json(&response.text);
+        let parsed: episodic::AbstractResponse = match serde_json::from_str(json) {
+            Ok(p) => p,
+            Err(e) => {
+                report.errors.push(format!("parse abstract response: {} (raw: {})", e, truncate(json, 200)));
+                continue;
+            }
+        };
+        for proposal in episodic::to_proposals(group, parsed) {
+            dreams::save_proposal(&proposal)?;
+            report.abstractions_proposed += 1;
+        }
+    }
+    Ok(())
 }
 
 async fn archive_stale_snapshots(
@@ -1238,6 +1286,7 @@ pub fn undo_last() -> Result<String, String> {
         "relate" => undo_relate(&snapshot)?,
         "split" => undo_split(&snapshot)?,
         "archive" => undo_archive(&snapshot)?,
+        "abstract" => episodic::undo(&snapshot)?,
         _ => return Err(format!("unknown action: {}", action)),
     };
 
@@ -1759,6 +1808,7 @@ fn save_conflict_proposal(
         reasoning: reasoning.to_string(),
         target_memory_id: Some(b.id.clone()),
         related_memory_id: Some(a.id.clone()),
+        source_ids: Vec::new(),
         status: "pending".to_string(),
         created_at: dreams::now(),
     })?;
@@ -2103,7 +2153,11 @@ mod tests {
         assert_eq!(settle(), (0, 0, 0, 1));
 
         dreams::save_proposals(&[]).unwrap();
-        let disputed = dreams::list_pending().unwrap().pop().expect("dream run kept the dispute");
+        let disputed = dreams::list_pending()
+            .unwrap()
+            .into_iter()
+            .find(|p| p.proposal_type == "conflict")
+            .expect("dream run kept the dispute");
         let unexplained: Vec<String> = dreams::unexplained_conflicts().unwrap().into_iter().map(|p| p.id).collect();
         assert_eq!(unexplained, vec![disputed.id.clone()]);
         dreams::set_content(&disputed.id, r#"{"real_conflict":true}"#).unwrap();
@@ -2118,13 +2172,13 @@ mod tests {
         let gone_b = new("Use bun", "project", Some("/p/a"), 200);
         contradict(&gone_a, &gone_b);
         save_conflict_proposal(&gone_a, &gone_b, "one side archived elsewhere").unwrap();
-        let before = dreams::pending_count().unwrap();
+        let before = dreams::pending_conflict_count().unwrap();
         memories::archive(&gone_b.id).unwrap();
-        assert_eq!(dreams::pending_count().unwrap(), before - 1);
+        assert_eq!(dreams::pending_conflict_count().unwrap(), before - 1);
         assert!(dreams::list_pending().unwrap().iter().all(|p| p.target_memory_id.as_deref() != Some(gone_a.id.as_str())
             && p.related_memory_id.as_deref() != Some(gone_a.id.as_str())));
         memories::unarchive(&gone_b.id).unwrap();
-        assert_eq!(dreams::pending_count().unwrap(), before);
+        assert_eq!(dreams::pending_conflict_count().unwrap(), before);
         memories::archive(&gone_b.id).unwrap();
 
         crate::store::with_conn(|c| c.execute("UPDATE history SET timestamp = 0", []).map_err(|e| e.to_string()))
@@ -2135,7 +2189,7 @@ mod tests {
         undo_last().unwrap();
         assert!(!archived(&old_note));
         assert_eq!(edge_types(&old_note), vec!["contradicts"]);
-        assert_eq!(dreams::pending_count().unwrap(), 2);
+        assert_eq!(dreams::pending_conflict_count().unwrap(), 2);
         assert_eq!(settle(), (0, 0, 0, 2));
         assert!(!archived(&old_note));
     }
