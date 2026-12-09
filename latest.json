@@ -1,11 +1,11 @@
 {
-  "version": "0.4.23",
-  "notes": "Project-scoped and global memories are no longer flagged as contradicting each other.",
-  "pub_date": "2026-11-23T10:21:36Z",
+  "version": "0.4.24",
+  "notes": "Windows support, a choice of Claude profiles, and a workplace move that archives an old employer's memories.",
+  "pub_date": "2026-12-09T11:44:29Z",
   "platforms": {
-    "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUc3puS0RNNEhFRG9DWXRMUyszQU5xNjQzYk51bDZzZDdNNHptby9IaGRpc1JsSFhQcHRyUUc0NG4yVWFjTnBpb2VYUUlxd05NVVVkV3hjMk9BNlJJY3pmNTMxbGxWalF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1NDI5Mjc4CWZpbGU6Q2xhdWRlIE1lbW9yeSBNYW5hZ2VyLmFwcC50YXIuZ3oKWTI0TnNFNmNTZGkvZ3g3S1VyUVBvY2F5TDgvSUpkK2M2dXZFK1l0U2xGbWp0QkVyRC9hWmk4K2pMdll3L3ZMWWs5ajFINmo2RWlEbzNLYmtpNi90RHc9PQo=",
-      "url": "https://github.com/byronfichardt/claude-memory-manager/releases/download/v0.4.23/Claude.Memory.Manager.app.tar.gz"
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUc3puS0RNNEhFRGgrd3h1MFg2WUVyY1FpN25uMnRDbEUxREE3emRXaE1RelJ0ck9oc2N4b2ppK1lSK1hFMmJ3eXJqOFU0bVFuS3FXZ1psNjVZR0Qwc3pEZ0tteEFjcXdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODE2NjU2CWZpbGU6Q2xhdWRlIE1lbW9yeSBNYW5hZ2VyXzAuNC4yNF94NjQtc2V0dXAuZXhlCkJpQktMUGY2RGpaUkhGdCtwTUZpSGpKZmxFYjZsYzVlSDdQMFh3M2ZVVmRUL21sZXZFZitDc3gwenBiYWJYNk9sUEljS2JhS1FVeFpMYU1tRUs3c0NnPT0K",
+      "url": "https://github.com/byronfichardt/claude-memory-manager/releases/download/v0.4.24/Claude.Memory.Manager_0.4.24_x64-setup.exe"
     }
   }
 }
