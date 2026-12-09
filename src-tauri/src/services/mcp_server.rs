@@ -900,8 +900,8 @@ fn tool_memory_list(args: Value) -> Result<String, String> {
         .unwrap_or(20) as usize;
 
     let memories = match topic {
-        Some(t) => memories::list_by_topic(t)?,
-        None => memories::list_all()?,
+        Some(t) => memories::list_live_by_topic(t)?,
+        None => memories::list_live()?,
     };
 
     let shown = memories.iter().take(limit);

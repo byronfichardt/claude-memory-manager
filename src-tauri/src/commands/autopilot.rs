@@ -12,7 +12,7 @@ use crate::store::{dreams, edges, history, memories, repo_edges, settings, snaps
 /// Run a blocking closure on tauri's blocking thread pool. Use for any
 /// command that touches the SQLite pool or other blocking I/O — keeps the
 /// async runtime worker (and the IPC bridge) free.
-async fn blocking<F, R>(f: F) -> Result<R, String>
+pub(crate) async fn blocking<F, R>(f: F) -> Result<R, String>
 where
     F: FnOnce() -> Result<R, String> + Send + 'static,
     R: Send + 'static,
@@ -74,12 +74,12 @@ pub fn quit_app() {
 
 #[tauri::command]
 pub async fn store_list_memories() -> Result<Vec<memories::Memory>, String> {
-    blocking(memories::list_all).await
+    blocking(memories::list_live).await
 }
 
 #[tauri::command]
 pub async fn store_list_memories_by_topic(topic: String) -> Result<Vec<memories::Memory>, String> {
-    blocking(move || memories::list_by_topic(&topic)).await
+    blocking(move || memories::list_live_by_topic(&topic)).await
 }
 
 #[tauri::command]
@@ -153,12 +153,18 @@ pub struct ExportSummary {
     pub bytes_written: usize,
 }
 
-/// Serialize the entire memory store to a JSON bundle and write it to `path`.
+/// Serialize the memory store to a JSON bundle and write it to `path`.
 /// The frontend picks the path via the dialog plugin's `save()` and passes it
 /// here — we do the actual I/O in Rust to keep capability surface minimal.
+/// `live_only` leaves archived memories out of the bundle altogether.
 #[tauri::command]
-pub fn export_memories(path: String) -> Result<ExportSummary, String> {
-    let json = portable::build_export()?;
+pub fn export_memories(path: String, live_only: Option<bool>) -> Result<ExportSummary, String> {
+    let scope = if live_only.unwrap_or(false) {
+        portable::ExportScope::LiveOnly
+    } else {
+        portable::ExportScope::Everything
+    };
+    let json = portable::build_export(scope)?;
     let bytes_written = json.len();
     std::fs::write(&path, &json).map_err(|e| format!("write {}: {}", path, e))?;
 

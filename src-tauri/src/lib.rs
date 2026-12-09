@@ -132,6 +132,16 @@ pub fn run() {
             commands::autopilot::dismiss_dream_proposal,
             commands::autopilot::resolve_conflict_proposal,
             commands::autopilot::explain_conflict_proposals,
+            commands::workplace::workplace_preview,
+            commands::workplace::workplace_latest,
+            commands::workplace::workplace_start,
+            commands::workplace::workplace_run,
+            commands::workplace::workplace_stop,
+            commands::workplace::workplace_unsure,
+            commands::workplace::workplace_settle,
+            commands::workplace::workplace_undo,
+            commands::workplace::list_archived_memories,
+            commands::workplace::restore_memory,
         ])
         .setup(|app| {
             // On macOS, set as accessory app so it doesn't appear in the Dock

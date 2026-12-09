@@ -531,7 +531,7 @@ pub async fn consolidate_topics(
             topic.memory_count,
             if topic.memory_count == 1 { "y" } else { "ies" }
         ));
-        let mems = memories::list_by_topic(&topic.name)?;
+        let mems = memories::list_live_by_topic(&topic.name)?;
         for m in mems.iter().take(CONSOLIDATE_SAMPLE_PER_TOPIC) {
             if m.description.is_empty() {
                 prompt.push_str(&format!("- {}\n", m.title));
@@ -676,7 +676,7 @@ pub async fn split_oversized_topics(
             total,
         );
 
-        let mems = memories::list_by_topic(&topic.name)?;
+        let mems = memories::list_live_by_topic(&topic.name)?;
         match evaluate_split(client, &topic.name, &mems).await {
             Ok(Some(response)) => match apply_split(&topic.name, &mems, &response) {
                 Ok(Some(summary)) => report.split_topics.push(summary),
@@ -1078,7 +1078,7 @@ async fn dedup_changed_topics(
 
     let total = changed_topics.len();
     for (i, topic_name) in changed_topics.into_iter().enumerate() {
-        let mems = memories::list_by_topic(&topic_name)?;
+        let mems = memories::list_live_by_topic(&topic_name)?;
         if mems.len() < DEDUP_MIN_TOPIC_SIZE {
             continue;
         }
@@ -1468,7 +1468,7 @@ async fn relate_all_topics(
 
     let total = all_topics.len();
     for (i, topic) in all_topics.iter().enumerate() {
-        let mems = memories::list_by_topic(&topic.name)?;
+        let mems = memories::list_live_by_topic(&topic.name)?;
         if mems.len() < 2 {
             continue;
         }
@@ -1507,7 +1507,7 @@ async fn relate_changed_topics(
 
     let total = topics_to_relate.len();
     for (i, topic_name) in topics_to_relate.iter().enumerate() {
-        let mems = memories::list_by_topic(topic_name)?;
+        let mems = memories::list_live_by_topic(topic_name)?;
         if mems.len() < 2 {
             continue;
         }

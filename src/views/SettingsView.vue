@@ -98,6 +98,7 @@ const lastExport = ref<ExportSummary | null>(null);
 const lastImport = ref<ImportReport | null>(null);
 const portableError = ref<string | null>(null);
 const importMode = ref<ImportMode>("merge");
+const exportLiveOnly = ref(false);
 
 function defaultExportName(): string {
   const d = new Date();
@@ -122,7 +123,7 @@ async function exportMemories() {
 
   exporting.value = true;
   try {
-    lastExport.value = await tauri.exportMemories(path);
+    lastExport.value = await tauri.exportMemories(path, exportLiveOnly.value);
   } catch (e) {
     portableError.value = String(e);
   } finally {
@@ -158,6 +159,7 @@ async function importMemories() {
   try {
     lastImport.value = await tauri.importMemories(path, importMode.value);
     await app.loadStatus();
+    refreshArchivedCount();
   } catch (e) {
     portableError.value = String(e);
   } finally {
@@ -460,8 +462,18 @@ function startEmbeddingPolling() {
   }, 2000);
 }
 
+const archivedCount = ref<number | null>(null);
+
+function refreshArchivedCount() {
+  tauri
+    .listArchivedMemories("", null, 1, 0)
+    .then((page) => (archivedCount.value = page.total))
+    .catch(() => (archivedCount.value = null));
+}
+
 onMounted(async () => {
   app.loadStatus();
+  refreshArchivedCount();
   tauri.getOs().then((v) => (os.value = v));
   refreshLaunchAtLogin();
   refreshAuthStatus();
@@ -943,6 +955,41 @@ function goHome() {
         </div>
       </div>
 
+      <!-- Changing workplace -->
+      <div class="card">
+        <div class="row">
+          <div class="row-main">
+            <div class="label">Changing workplace</div>
+            <p class="sub">
+              Left a company or a team? Archive the memories that only applied
+              there in one pass, and keep the ones about you.
+            </p>
+          </div>
+          <button class="ghost-btn sm" @click="router.push({ name: 'workplace' })">
+            Open…
+          </button>
+        </div>
+      </div>
+
+      <!-- Archived memories -->
+      <div class="card">
+        <div class="row">
+          <div class="row-main">
+            <div class="label">
+              Archived memories
+              <span v-if="archivedCount !== null" class="count-note">{{ archivedCount }}</span>
+            </div>
+            <p class="sub">
+              Kept in the store but never shown to Claude. Search them and
+              restore any you want back.
+            </p>
+          </div>
+          <button class="ghost-btn sm" @click="router.push({ name: 'archive' })">
+            Browse…
+          </button>
+        </div>
+      </div>
+
       <!-- Export -->
       <div class="card">
         <div class="row">
@@ -950,16 +997,44 @@ function goHome() {
             <div class="label">Back up memories</div>
             <p class="sub">
               Save a JSON bundle of topics, memories, and edges. Useful before
-              a reinstall or when moving machines.
+              a reinstall or when moving machines. <strong>Everything</strong>
+              keeps archived memories archived; <strong>Live only</strong>
+              leaves them out, for a machine that should never hold them.
             </p>
           </div>
-          <button
-            class="ghost-btn sm"
-            :disabled="exporting"
-            @click="exportMemories"
-          >
-            {{ exporting ? "Exporting…" : "Export JSON…" }}
-          </button>
+          <div class="button-group">
+            <div class="seg" role="radiogroup" aria-label="What to export">
+              <button
+                type="button"
+                class="seg-option"
+                :class="{ 'is-active': !exportLiveOnly }"
+                :disabled="exporting"
+                role="radio"
+                :aria-checked="!exportLiveOnly"
+                @click="exportLiveOnly = false"
+              >
+                Everything
+              </button>
+              <button
+                type="button"
+                class="seg-option"
+                :class="{ 'is-active': exportLiveOnly }"
+                :disabled="exporting"
+                role="radio"
+                :aria-checked="exportLiveOnly"
+                @click="exportLiveOnly = true"
+              >
+                Live only
+              </button>
+            </div>
+            <button
+              class="ghost-btn sm"
+              :disabled="exporting"
+              @click="exportMemories"
+            >
+              {{ exporting ? "Exporting…" : "Export JSON…" }}
+            </button>
+          </div>
         </div>
         <div v-if="lastExport" class="trace">
           <span class="trace-check">✓</span>
@@ -1456,6 +1531,13 @@ function goHome() {
 .count-label {
   font-weight: 500;
   color: var(--color-text-primary);
+}
+.count-note {
+  margin-left: 0.375rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
 }
 
 /* Inline status line */

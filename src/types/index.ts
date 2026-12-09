@@ -25,6 +25,9 @@ export interface Memory {
   created_at: number;
   updated_at: number;
   access_count: number;
+  /** Set while the memory is archived: kept, but out of recall. */
+  archived_at?: number | null;
+  expires_at?: number | null;
 }
 
 export interface Topic {
@@ -271,4 +274,62 @@ export interface ImportReport {
   edges_added: number;
   edges_skipped: number;
   errors: string[];
+}
+
+// ── Changing workplace ───────────────────────────────────────────────────────
+
+export interface ProjectCount {
+  /** The project scope as stored on its memories. */
+  project: string;
+  name: string;
+  /** The folder the repository sits in. */
+  parent: string;
+  count: number;
+}
+
+export interface WorkplacePreview {
+  live: number;
+  archived: number;
+  /** Live memories scoped to no repository: the ones Claude has to sort. */
+  unscoped: number;
+  projects: ProjectCount[];
+  batch_size: number;
+}
+
+export interface WorkplaceMove {
+  id: string;
+  label: string;
+  description: string;
+  projects: string[];
+  rescue: boolean;
+  /** "running" also covers a move that was stopped before it finished. */
+  status: "running" | "done" | "undone";
+  created_at: number;
+  finished_at: number | null;
+}
+
+export interface WorkplaceCounts {
+  archived: number;
+  kept: number;
+  unsure: number;
+  rescued: number;
+}
+
+export interface WorkplaceSummary {
+  move: WorkplaceMove;
+  /** Claude is sorting right now. */
+  active: boolean;
+  pending: number;
+  counts: WorkplaceCounts;
+  errors: string[];
+}
+
+export interface UnsureItem {
+  memory: Memory;
+  reason: string;
+}
+
+export interface ArchivedPage {
+  total: number;
+  memories: Memory[];
 }

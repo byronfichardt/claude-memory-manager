@@ -587,14 +587,15 @@ pub fn get_status() -> Result<BootstrapStatus, String> {
         });
     }
 
-    let memory_count = crate::store::memories::count().unwrap_or(0);
+    let stored = crate::store::memories::count().unwrap_or(0);
+    let memory_count = crate::store::memories::count_live().unwrap_or(0);
     let claude_cli_available = is_claude_cli_available();
     let startup_errors = crate::store::get_startup_errors();
 
     Ok(BootstrapStatus {
         config_dirs,
         memory_count,
-        ingestion_done: memory_count > 0,
+        ingestion_done: stored > 0,
         claude_code_installed,
         claude_cli_available,
         startup_errors,

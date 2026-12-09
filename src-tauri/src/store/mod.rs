@@ -7,6 +7,7 @@ pub mod repo_edges;
 pub mod settings;
 pub mod snapshots;
 pub mod topics;
+pub mod workplace;
 
 #[cfg(test)]
 mod smoke_test;

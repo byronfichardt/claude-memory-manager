@@ -25,6 +25,10 @@ import type {
   DreamReport,
   OrganizerConfigDir,
   AuthStatus,
+  WorkplacePreview,
+  WorkplaceSummary,
+  UnsureItem,
+  ArchivedPage,
 } from "@/types";
 
 export function useTauri() {
@@ -123,8 +127,8 @@ export function useTauri() {
     getOs: () => invoke<string>("get_os"),
 
     // Export / import
-    exportMemories: (path: string) =>
-      invoke<ExportSummary>("export_memories", { path }),
+    exportMemories: (path: string, liveOnly = false) =>
+      invoke<ExportSummary>("export_memories", { path, liveOnly }),
     importMemories: (path: string, mode: ImportMode) =>
       invoke<ImportReport>("import_memories", { path, mode }),
 
@@ -162,5 +166,22 @@ export function useTauri() {
     resolveConflictProposal: (id: string, keepId: string) =>
       invoke<void>("resolve_conflict_proposal", { id, keepId }),
     explainConflictProposals: () => invoke<number>("explain_conflict_proposals"),
+
+    // Changing workplace
+    workplacePreview: () => invoke<WorkplacePreview>("workplace_preview"),
+    workplaceLatest: () => invoke<WorkplaceSummary | null>("workplace_latest"),
+    workplaceStart: (label: string, description: string, projects: string[], rescue: boolean) =>
+      invoke<WorkplaceSummary>("workplace_start", { label, description, projects, rescue }),
+    workplaceRun: (moveId: string) => invoke<WorkplaceSummary>("workplace_run", { moveId }),
+    workplaceStop: () => invoke<void>("workplace_stop"),
+    workplaceUnsure: (moveId: string) => invoke<UnsureItem[]>("workplace_unsure", { moveId }),
+    workplaceSettle: (moveId: string, memoryIds: string[], archive: boolean) =>
+      invoke<WorkplaceSummary>("workplace_settle", { moveId, memoryIds, archive }),
+    workplaceUndo: (moveId: string) => invoke<number>("workplace_undo", { moveId }),
+
+    // Archived memories
+    listArchivedMemories: (query: string, moveId: string | null, limit: number, offset: number) =>
+      invoke<ArchivedPage>("list_archived_memories", { query, moveId, limit, offset }),
+    restoreMemory: (id: string) => invoke<void>("restore_memory", { id }),
   };
 }
