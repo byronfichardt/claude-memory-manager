@@ -910,6 +910,11 @@ mod tests {
     /// The whole sort against the real `claude` CLI, on a small made-up store.
     /// Needs a signed-in CLI and makes a few model calls:
     ///   cargo test --lib services::workplace::tests::real_cli -- --ignored --nocapture
+    ///
+    /// Not built on Windows: `run` links the Tauri window code into the test
+    /// binary, which has no application manifest there, so the binary fails to
+    /// start (0xc0000139) and no test runs at all.
+    #[cfg(not(windows))]
     #[test]
     #[ignore = "calls the real claude CLI"]
     fn real_cli_sorts_a_small_store() {
