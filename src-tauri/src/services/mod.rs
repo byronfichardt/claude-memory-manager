@@ -20,3 +20,4 @@ pub mod ranking;
 pub mod scanner;
 pub mod snapshot_cleanup;
 pub mod workplace;
+pub mod episodic;

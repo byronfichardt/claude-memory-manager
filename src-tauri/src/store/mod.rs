@@ -406,7 +406,27 @@ fn run_migrations(conn: &Connection) -> Result<(), String> {
             .map_err(|e| format!("bump v11: {}", e))?;
     }
 
+    if version < 12 {
+        apply_migration_v12(conn)?;
+        conn.execute("INSERT INTO schema_version (version) VALUES (12)", [])
+            .map_err(|e| format!("bump v12: {}", e))?;
+    }
+
     Ok(())
+}
+
+/// An abstraction proposal names every episodic memory it would replace, as a
+/// JSON array of ids.
+fn apply_migration_v12(conn: &Connection) -> Result<(), String> {
+    let has_col: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('dream_proposals') WHERE name = 'source_ids'")
+        .and_then(|mut s| s.exists([]))
+        .unwrap_or(false);
+    if has_col {
+        return Ok(());
+    }
+    conn.execute_batch("ALTER TABLE dream_proposals ADD COLUMN source_ids TEXT;")
+        .map_err(|e| format!("migration v12: {}", e))
 }
 
 /// A memory that is only true for a while carries `expires_at`; once it passes,

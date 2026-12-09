@@ -47,7 +47,7 @@ pub fn has_snapshot_marker(text: &str) -> bool {
     has_iso_date(text) || has_ticket_key(text)
 }
 
-fn has_iso_date(text: &str) -> bool {
+pub(crate) fn has_iso_date(text: &str) -> bool {
     text.as_bytes().windows(10).any(|w| {
         w.iter().enumerate().all(|(i, b)| match i {
             4 | 7 => *b == b'-',
@@ -56,7 +56,7 @@ fn has_iso_date(text: &str) -> bool {
     })
 }
 
-fn has_ticket_key(text: &str) -> bool {
+pub(crate) fn has_ticket_key(text: &str) -> bool {
     text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
         .filter_map(|w| w.split_once('-'))
         .any(|(key, num)| {

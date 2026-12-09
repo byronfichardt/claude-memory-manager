@@ -93,6 +93,30 @@ const conflictProposals = computed(() =>
   app.dreamProposals.filter((p) => p.proposal_type === "conflict"),
 );
 
+const abstractProposals = computed(() =>
+  app.dreamProposals.filter((p) => p.proposal_type === "abstract"),
+);
+
+function sourcesOf(p: DreamProposal): string[] {
+  return p.source_ids ?? [];
+}
+
+function liveSources(p: DreamProposal): Memory[] {
+  return sourcesOf(p)
+    .map((id) => conflictMemories.value[id])
+    .filter((m): m is Memory => !!m && !m.archived_at);
+}
+
+// Source memories share the conflict cache: both only need a memory by id.
+watch(abstractProposals, async (proposals) => {
+  const missing = proposals.flatMap(sourcesOf).filter((id) => !(id in conflictMemories.value));
+  const fetched = await Promise.allSettled(missing.map((id) => tauri.fetchMemory(id)));
+  missing.forEach((id, i) => {
+    const result = fetched[i];
+    if (result.status === "fulfilled") conflictMemories.value[id] = result.value;
+  });
+}, { immediate: true });
+
 watch(conflictProposals, (proposals) => {
   loadConflictMemories(proposals);
   explainConflicts(proposals);
@@ -337,6 +361,51 @@ const memoryTypeLabel: Record<string, string> = {
                 <span class="conflict-footnote">{{ p.reasoning }} The one you don't keep is archived and can be restored with Undo.</span>
               </div>
             </template>
+          </div>
+        </div>
+      </section>
+
+      <!-- General lessons drawn from episodic memories -->
+      <section v-if="abstractProposals.length > 0" class="proposal-section">
+        <h2 class="section-title">
+          <span class="section-dot abstract-dot"></span>
+          General lessons
+          <span class="section-count">{{ abstractProposals.length }}</span>
+        </h2>
+        <p class="section-note">
+          These memories each describe one ticket or task. The lesson they share would help in any later session, not only one that comes back to that ticket.
+        </p>
+        <div class="proposal-list">
+          <div v-for="p in abstractProposals" :key="p.id" class="proposal-card abstract-card">
+            <div class="card-header" @click="toggleExpanded(p.id)">
+              <div class="card-meta">
+                <span class="type-badge type-abstract">{{ p.reasoning.startsWith("Procedural") ? "how-to" : "lesson" }}</span>
+                <span class="card-title">{{ p.title }}</span>
+              </div>
+              <svg class="chevron" :class="{ 'is-open': expanded.has(p.id) }" viewBox="0 0 16 16" fill="currentColor">
+                <path fill-rule="evenodd" d="M4.22 6.22a.75.75 0 011.06 0L8 8.94l2.72-2.72a.75.75 0 111.06 1.06l-3.25 3.25a.75.75 0 01-1.06 0L4.22 7.28a.75.75 0 010-1.06z" clip-rule="evenodd" />
+              </svg>
+            </div>
+
+            <div v-if="p.description" class="card-description">{{ p.description }}</div>
+
+            <div v-if="expanded.has(p.id)" class="card-expanded">
+              <div v-if="p.content" class="card-content">{{ p.content }}</div>
+              <div class="card-reasoning">
+                <span class="reasoning-label">Replaces:</span>
+                <ul class="source-list">
+                  <li v-for="m in liveSources(p)" :key="m.id">{{ m.title }}</li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="card-actions">
+              <button class="action-btn apply-btn" @click="apply(p)">
+                Save lesson, archive {{ liveSources(p).length || sourcesOf(p).length }}
+                {{ (liveSources(p).length || sourcesOf(p).length) === 1 ? "memory" : "memories" }}
+              </button>
+              <button class="action-btn dismiss-btn" @click="dismiss(p)">Keep as they are</button>
+            </div>
           </div>
         </div>
       </section>
@@ -602,6 +671,7 @@ const memoryTypeLabel: Record<string, string> = {
 .section-dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; flex-shrink: 0; }
 .new-dot { background: var(--color-accent); }
 .stale-dot { background: #e0a050; }
+.abstract-dot { background: #7c9fe0; }
 .conflict-dot { background: #e57373; }
 .section-count { margin-left: auto; font-weight: 400; }
 
@@ -615,6 +685,10 @@ const memoryTypeLabel: Record<string, string> = {
   overflow: hidden;
 }
 .stale-card { border-color: color-mix(in srgb, #e0a050 25%, var(--color-border)); }
+.abstract-card { border-color: color-mix(in srgb, #7c9fe0 25%, var(--color-border)); }
+.section-note { margin: -0.25rem 0 0.75rem; font-size: 0.8125rem; color: var(--color-text-muted, inherit); opacity: 0.8; }
+.source-list { margin: 0.25rem 0 0; padding-left: 1.1rem; }
+.source-list li { margin: 0.125rem 0; }
 
 .card-header {
   display: flex;
@@ -642,6 +716,7 @@ const memoryTypeLabel: Record<string, string> = {
 .type-user     { background: color-mix(in srgb, #b57bfc 15%, transparent); color: #b57bfc; }
 .type-reference{ background: color-mix(in srgb, #f0c060 15%, transparent); color: #f0c060; }
 .type-stale    { background: color-mix(in srgb, #e0a050 15%, transparent); color: #e0a050; }
+.type-abstract { background: color-mix(in srgb, #7c9fe0 15%, transparent); color: #7c9fe0; }
 
 .card-title { font-size: 0.875rem; font-weight: 500; color: var(--color-text-primary); line-height: 1.4; }
 
