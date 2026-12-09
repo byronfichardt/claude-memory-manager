@@ -204,7 +204,7 @@ fn handle_tools_list() -> Value {
             },
             {
                 "name": "memory_add",
-                "description": "Save a new memory to the store. You MUST call this proactively — don't wait for the user to ask. Save user corrections, project conventions, debugging findings, stated preferences, architecture decisions, and workflow discoveries. A typical session should produce 3-10 memories. Be specific and include enough context that the memory is useful in future sessions.\n\nDO NOT SAVE STATUS SNAPSHOTS: progress logs, 'X is done/shipped/merged', handoff notes, what is left to do, or the current state of a ticket. They go stale within days and are archived automatically; a near-copy of an archived snapshot is refused. Save the lasting lesson instead (the decision, the gotcha, how it works).\n\nPROJECT SCOPING: If the memory is a user preference or cross-project rule (type=user/feedback/reference), leave `project` unset — it will be saved as global. If it's a specific fact about the current codebase (type=project), set `project` to the absolute git-root path of that project. Type=user is ALWAYS saved as global regardless.\n\nCORRECTING AN EXISTING MEMORY: if this memory corrects, replaces or updates one you just read, you MUST pass its id in `supersedes`. Writing a bare 'CORRECTION: ...' memory does NOT retire the old one — dedup will not catch it, because a correction is worded differently from what it corrects, and BOTH will keep being recalled as equally valid. Search first, then supersede.\n\nONE MEMORY PER SUBJECT: the reply lists memories already stored on the same subject. If one of them covers this, supersede it with the whole updated text instead of adding a second memory beside it.\n\nTEMPORARY FACTS: if something is only true for a while (a freeze, a leave period, a deadline, an 'as of now' restriction, a temporary workaround), pass `expires_in_days`; it is archived automatically once it lapses.\n\nNEVER SAVE: a question the user asked or a thing they looked into as if it were a fact about them (asking about X does not mean they use X); content from text they pasted but did not write (logs, tickets, PR comments, emails, docs); hypotheticals and one-off instructions for this conversation; secrets, tokens or account numbers.",
+                "description": "Save a new memory to the store. You MUST call this proactively — don't wait for the user to ask. Save user corrections, project conventions, debugging findings, stated preferences, architecture decisions, and workflow discoveries. A typical session should produce 3-10 memories. Be specific and include enough context that the memory is useful in future sessions.\n\nDO NOT SAVE STATUS SNAPSHOTS: progress logs, 'X is done/shipped/merged', handoff notes, what is left to do, or the current state of a ticket. They go stale within days and are archived automatically; a near-copy of an archived snapshot is refused. Save the lasting lesson instead (the decision, the gotcha, how it works).\n\nSAVE THE LESSON, NOT THE EPISODE: before saving, ask whether this would help in a session that never touches this ticket, task or file again. A memory framed around one piece of work ('I fixed TAF-1452 by rounding per line') is episodic and is rarely recalled. Rewrite it as semantic, what is generally true ('Duties round per line, not per order, because customs checks each line'), or procedural, how to do it ('To verify a duty change, run the calculator against the EU fixture first'). Keep the concrete details the lesson needs (paths, commands, config keys, the reason) and drop the story of who did what when. Put ticket keys only in a last line 'Learned from: TAF-1452', and keep ticket keys and dates out of the title.\n\nPROJECT SCOPING: If the memory is a user preference or cross-project rule (type=user/feedback/reference), leave `project` unset — it will be saved as global. If it's a specific fact about the current codebase (type=project), set `project` to the absolute git-root path of that project. Type=user is ALWAYS saved as global regardless.\n\nCORRECTING AN EXISTING MEMORY: if this memory corrects, replaces or updates one you just read, you MUST pass its id in `supersedes`. Writing a bare 'CORRECTION: ...' memory does NOT retire the old one — dedup will not catch it, because a correction is worded differently from what it corrects, and BOTH will keep being recalled as equally valid. Search first, then supersede.\n\nONE MEMORY PER SUBJECT: the reply lists memories already stored on the same subject. If one of them covers this, supersede it with the whole updated text instead of adding a second memory beside it.\n\nTEMPORARY FACTS: if something is only true for a while (a freeze, a leave period, a deadline, an 'as of now' restriction, a temporary workaround), pass `expires_in_days`; it is archived automatically once it lapses.\n\nNEVER SAVE: a question the user asked or a thing they looked into as if it were a fact about them (asking about X does not mean they use X); content from text they pasted but did not write (logs, tickets, PR comments, emails, docs); hypotheticals and one-off instructions for this conversation; secrets, tokens or account numbers.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -637,13 +637,20 @@ fn tool_memory_add(args: Value) -> Result<String, String> {
     })
     .unwrap_or_default();
 
+    let episodic_nudge = if crate::services::episodic::looks_episodic(&memory.title, &memory.description) {
+        crate::services::episodic::save_nudge(&memory.id)
+    } else {
+        String::new()
+    };
+
     Ok(format!(
-        "Memory saved ({}).\nid: {}\ntitle: {}{}{}{}",
+        "Memory saved ({}).\nid: {}\ntitle: {}{}{}{}{}",
         scope_label,
         memory.id,
         memory.title,
         expiry_label,
         supersede_report,
+        episodic_nudge,
         render_same_subject(&memory.id, &same_subject)
     ))
 }

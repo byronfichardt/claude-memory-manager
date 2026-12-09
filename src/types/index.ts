@@ -184,7 +184,7 @@ export type DateFilter = "all" | "7d" | "30d" | "90d";
 
 export interface DreamProposal {
   id: string;
-  proposal_type: "new" | "stale" | "conflict";
+  proposal_type: "new" | "stale" | "conflict" | "abstract";
   title: string;
   content: string;
   description: string;
@@ -192,6 +192,8 @@ export interface DreamProposal {
   reasoning: string;
   target_memory_id: string | null;
   related_memory_id: string | null;
+  /** The episodic memories an "abstract" proposal would replace. */
+  source_ids?: string[];
   status: "pending" | "applied" | "dismissed";
   created_at: number;
 }
@@ -222,6 +224,7 @@ export interface OrganizerReport {
   conflicts_dropped?: number;
   conflicts_waiting?: number;
   snapshots_archived?: number;
+  abstractions_proposed?: number;
   errors: string[];
 }
 

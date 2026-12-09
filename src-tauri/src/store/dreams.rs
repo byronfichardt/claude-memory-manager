@@ -6,7 +6,7 @@ use super::with_conn;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DreamProposal {
     pub id: String,
-    pub proposal_type: String, // "new" | "stale" | "conflict"
+    pub proposal_type: String, // "new" | "stale" | "conflict" | "abstract"
     pub title: String,
     pub content: String,
     pub description: String,
@@ -15,6 +15,9 @@ pub struct DreamProposal {
     pub target_memory_id: Option<String>,
     #[serde(default)]
     pub related_memory_id: Option<String>,
+    /// The episodic memories an "abstract" proposal would replace.
+    #[serde(default)]
+    pub source_ids: Vec<String>,
     pub status: String, // "pending" | "applied" | "dismissed"
     pub created_at: i64,
 }
@@ -30,6 +33,10 @@ fn row_to_proposal(row: &Row) -> rusqlite::Result<DreamProposal> {
         reasoning: row.get("reasoning")?,
         target_memory_id: row.get("target_memory_id")?,
         related_memory_id: row.get("related_memory_id")?,
+        source_ids: row
+            .get::<_, Option<String>>("source_ids")?
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default(),
         status: row.get("status")?,
         created_at: row.get("created_at")?,
     })
@@ -43,8 +50,8 @@ pub fn save_proposal(proposal: &DreamProposal) -> Result<(), String> {
     with_conn(|conn| {
         conn.execute(
             r#"INSERT OR REPLACE INTO dream_proposals
-               (id, proposal_type, title, content, description, memory_type, reasoning, target_memory_id, related_memory_id, status, created_at)
-               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"#,
+               (id, proposal_type, title, content, description, memory_type, reasoning, target_memory_id, related_memory_id, source_ids, status, created_at)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"#,
             params![
                 proposal.id,
                 proposal.proposal_type,
@@ -55,6 +62,11 @@ pub fn save_proposal(proposal: &DreamProposal) -> Result<(), String> {
                 proposal.reasoning,
                 proposal.target_memory_id,
                 proposal.related_memory_id,
+                if proposal.source_ids.is_empty() {
+                    None
+                } else {
+                    Some(serde_json::to_string(&proposal.source_ids).map_err(|e| e.to_string())?)
+                },
                 proposal.status,
                 proposal.created_at,
             ],
@@ -66,7 +78,7 @@ pub fn save_proposal(proposal: &DreamProposal) -> Result<(), String> {
 
 pub fn save_proposals(proposals: &[DreamProposal]) -> Result<(), String> {
     // Each dream run is a fresh slate for its own proposals; organizer-raised
-    // conflicts survive it.
+    // conflicts and abstractions survive it.
     clear_pending()?;
     for p in proposals {
         save_proposal(p)?;
@@ -74,10 +86,14 @@ pub fn save_proposals(proposals: &[DreamProposal]) -> Result<(), String> {
     Ok(())
 }
 
-/// A conflict stays open only while both of its memories are still active.
+/// A conflict stays open only while both of its memories are still active; an
+/// abstraction only while at least one of the episodes it replaces is.
 const LIVE: &str = "(proposal_type != 'conflict' OR (SELECT COUNT(*) FROM memories m \
     WHERE m.id IN (dream_proposals.target_memory_id, dream_proposals.related_memory_id) \
-    AND m.archived_at IS NULL) = 2)";
+    AND m.archived_at IS NULL) = 2) \
+    AND (proposal_type != 'abstract' OR EXISTS (SELECT 1 FROM memories m \
+    WHERE m.id IN (SELECT value FROM json_each(COALESCE(dream_proposals.source_ids, '[]'))) \
+    AND m.archived_at IS NULL))";
 
 pub fn list_pending() -> Result<Vec<DreamProposal>, String> {
     with_conn(|conn| {
@@ -137,7 +153,7 @@ pub fn pending_count() -> Result<i64, String> {
 fn clear_pending() -> Result<(), String> {
     with_conn(|conn| {
         conn.execute(
-            "DELETE FROM dream_proposals WHERE status = 'pending' AND proposal_type != 'conflict'",
+            "DELETE FROM dream_proposals WHERE status = 'pending' AND proposal_type NOT IN ('conflict', 'abstract')",
             [],
         )
             .map_err(|e| format!("clear pending dreams: {}", e))?;
@@ -213,6 +229,22 @@ pub fn reopen_conflict(id: &str) -> Result<(), String> {
         )
         .map_err(|e| format!("reopen conflict: {}", e))?;
         Ok(())
+    })
+}
+
+/// Every memory already named by an abstraction proposal, in any status. A
+/// dismissed one means "leave these as they are" and is never raised again.
+pub fn abstracted_source_ids() -> Result<std::collections::HashSet<String>, String> {
+    with_conn(|conn| {
+        let mut stmt = conn
+            .prepare(
+                "SELECT j.value FROM dream_proposals d, json_each(COALESCE(d.source_ids, '[]')) j WHERE d.proposal_type = 'abstract'",
+            )
+            .map_err(|e| format!("prepare abstracted_source_ids: {}", e))?;
+        let rows = stmt
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(|e| format!("abstracted_source_ids: {}", e))?;
+        rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
     })
 }
 

@@ -667,6 +667,9 @@ Before replying, scan this turn for memory-worthy signals:
 - non-obvious project fact, debugging gotcha + fix, or architecture decision + rationale
 - a lasting project decision (ownership, deadlines, chosen approach)
 Not memory-worthy: progress/status snapshots (\"X is done\", handoff notes, what's left to do).
+Save the lesson, not the episode: would it help if we never touch this ticket or task again? \
+If not, rewrite it as what is generally true (semantic) or how to do it (procedural), \
+with the ticket only as a last line \"Learned from: KEY-123\".
 If any apply, call memory_add NOW — do not batch to end of session. Saves are cheap; reconstructing lost context is not.
 
 Repo relationship signals — call repo_link if you notice:
