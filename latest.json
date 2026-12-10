@@ -1,11 +1,15 @@
 {
   "version": "0.4.24",
   "notes": "Windows support, a choice of Claude profiles, a workplace move that archives an old employer's memories, and general lessons from ticket-by-ticket memories.",
-  "pub_date": "2026-12-09T22:00:14Z",
+  "pub_date": "2026-12-10T12:02:14Z",
   "platforms": {
     "windows-x86_64": {
       "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUc3puS0RNNEhFRGhDcDduYlVJTlduTXpoRkE5Sy9hNjF1MG0wUjhQWW5qNmdNd1JXOE5tWDhCWkZKa2gybFRHOFFnd3lvVmVGK0hpcm9FM2UwdmRjTUtwK0VyQ2l0T1F3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODUzNjA5CWZpbGU6Q2xhdWRlIE1lbW9yeSBNYW5hZ2VyXzAuNC4yNF94NjQtc2V0dXAuZXhlCm1rVzZ2UFVVR2U4WWRWVmRZNkgrMmdhMmIxT0NmZW83cnV6YlRSK1h4RE51eWMwSXBsT2FlQW1jcXhYaUU2U2ZqQWtUWU5KbXIwaFhNUUlpd1V5ZkF3PT0K",
       "url": "https://github.com/byronfichardt/claude-memory-manager/releases/download/v0.4.24/Claude.Memory.Manager_0.4.24_x64-setup.exe"
+    },
+    "darwin-aarch64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUc3puS0RNNEhFRGhCVDI1OVQ4enYvQWhGUUsrN0xIdGFybzZCQzI2eGkrbFA0VlZ6bS83WHdScXQwZi9KZXRFbXpPQm9RODdicmorQWRKSHBUNEovZ1JFdC91MkR0bXd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTA0MTE1CWZpbGU6Q2xhdWRlIE1lbW9yeSBNYW5hZ2VyLmFwcC50YXIuZ3oKVFhMTWloNGJZNm1jMFYxSUxha3M5Q3dQUm44T0N2ZTNKVUFuaHZVWUhTZzc3M1FuM0h6Q2hSQWc3Wnk4TkhkNnlTMHhkdWh2aUxYRlBYMTFpSlArQlE9PQo=",
+      "url": "https://github.com/byronfichardt/claude-memory-manager/releases/download/v0.4.24/Claude.Memory.Manager.app.tar.gz"
     }
   }
 }
